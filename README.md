@@ -1,0 +1,77 @@
+# Highlr for Windows
+
+Stream your game to your [Highlr](https://highlr.com) account. Open the app, log in, pick the game, press **Go live**.
+Highlr sends the stream on to YouTube and Twitch, and makes clips of it.
+
+There's nothing to install or set up. The app is one file, and it brings its own [OBS Studio](https://obsproject.com):
+
+- **Your account is the website**, shown in the app's window: your platforms, the thumbnails of your lives, your clips and
+  your chat. A platform's login and a payment open in your own browser.
+- **The Go live tab** knows your PC: which game runs, your microphones, and the games Steam and Epic installed.
+- **On the stream**: the game's window, the game's sound and your microphone. Nothing else on your PC shows or can be
+  heard, Discord included. (A game's own voice chat is part of its sound. For Minecraft's, the app warns you.)
+- **The video** is made by your graphics card (NVIDIA, AMD or Intel): 1080p at 60 frames per second, 12 Mbit/s.
+
+It needs Windows 10 (version 2004) or 11, 64-bit, and about 600 MB of disk space.
+
+## What it does on your PC
+
+Everything is in `%LOCALAPPDATA%\Highlr`; to remove the app, delete that folder and `Highlr.exe`.
+
+| | |
+|---|---|
+| `obs-<version>` | OBS Studio, downloaded the first time from its makers' own release and checked against the hash in the app. It starts when you go live and closes when you stop, with settings of its own: an OBS you installed yourself isn't touched. Close yours while you stream with Highlr, because only one can capture the game. |
+| `browser` | The website's cookies: they keep you logged in. |
+| `settings.json` | The microphone you used last, and how much louder it goes. |
+
+If the app closes or crashes, its OBS closes too, so a stream never goes on without a way to stop it.
+
+## For developers
+
+```
+dotnet build
+dotnet test
+dotnet publish src/Highlr -o artifacts     # Highlr.exe, .NET included
+Highlr.exe --site https://example.com      # another server than highlr.com
+```
+
+| | |
+|---|---|
+| `MainWindow` | the window: the site in [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/), and the messages to and from its page |
+| `Site` | which addresses are the site's, what a page may ask for, what it's told |
+| `Streamer` | a stream, from start to end: tries the encoders, watches OBS, follows the game's window |
+| `ObsFolder`, `ObsSettings` | OBS's download, and the profile and scene written before each stream |
+| `ObsLink`, `highlr.lua` | the line to OBS: a script in it reports twice a second and takes orders, over a pipe |
+| `Games`, `Hardware`, `Desktop` | the games, microphones, graphics cards and windows of this PC |
+
+### The page and the app
+
+Only pages of the site itself are heard. The app sends the page this each second (`window.chrome.webview`):
+
+```json
+{"type": "state",
+ "obs": {"ready": false, "percent": 43.4, "error": ""},
+ "games": [{"name": "Minecraft", "running": true, "known": true}],
+ "mics": [{"name": "Windows' default microphone", "id": "default"}],
+ "mic": "default", "gain": 0, "voices": false, "error": "",
+ "live": {"seconds": 12.5, "kbps": 12021, "dropped": 0, "frames": 750, "reconnecting": false}}
+```
+
+`live` is null while there's no stream, and all zero while one starts. The page sends:
+
+| Message | |
+|---|---|
+| `{"type": "hello"}` | it's there: the games are looked up again |
+| `{"type": "live", "server", "key", "game", "mic", "gain"}` | stream that game. The server has to be `rtmps://` on the site's own host, the key 32 hexadecimal digits |
+| `{"type": "gain", "gain"}` | the microphone louder by so many dB |
+| `{"type": "stop"}` | stop the stream |
+
+### A new OBS
+
+`ObsBuild.Current` has the version, its address and its SHA-256. Try a stream with it before a release: the app writes OBS's settings
+files itself, and their format isn't promised to stay.
+
+## Licence
+
+[MIT](LICENSE). OBS Studio is a separate program with a licence of its own (GPL-2.0): the app downloads it from the OBS Project and
+runs it as it is.

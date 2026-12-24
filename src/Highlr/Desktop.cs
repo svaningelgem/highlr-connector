@@ -1,0 +1,117 @@
+using System.Runtime.InteropServices;
+
+namespace Highlr;
+
+/// <summary>A window on the desktop: the program it's of, its class and title, and how big it is.</summary>
+public sealed record Window(nint Handle, int Process, string Program, string Class, string Title, int Area)
+{
+    /// <summary>The program's file name: how OBS finds a game's window.</summary>
+    public string Exe => Path.GetFileName(Program);
+
+    /// <summary>The window as OBS names one: title:class:program, their own colons written otherwise.</summary>
+    public string ForObs => $"{Encoded(Title)}:{Encoded(Class)}:{Encoded(Exe)}";
+
+    private static string Encoded(string part) => part.Replace("#", "#22").Replace(":", "#3A");
+}
+
+/// <summary>What Windows says about the windows on the desktop.</summary>
+internal static partial class Desktop
+{
+    private const uint LimitedInformation = 0x1000;
+    private const uint CloseMessage = 0x0010;
+
+    /// <summary>The windows on the desktop, front to back; with <paramref name="hidden"/> those that don't show too (OBS in the tray).</summary>
+    public static unsafe List<Window> Windows(bool hidden = false)
+    {
+        var found = new List<Window>();
+        var programs = new Dictionary<uint, string>();
+        EnumWindows((handle, _) =>
+        {
+            var text = stackalloc char[512];
+            var title = new string(text, 0, GetWindowTextW(handle, text, 512));
+            if (title.Length > 0 && (hidden || IsWindowVisible(handle)))
+            {
+                GetWindowThreadProcessId(handle, out var process);
+                if (!programs.TryGetValue(process, out var program))
+                {
+                    programs[process] = program = ProgramOf(process);
+                }
+
+                GetWindowRect(handle, out var at);
+                var type = new string(text, 0, GetClassNameW(handle, text, 512));
+                found.Add(new Window(handle, (int)process, program, type, title, Math.Max(0, at.Right - at.Left) * Math.Max(0, at.Bottom - at.Top)));
+            }
+
+            return true;
+        }, 0);
+        return found;
+    }
+
+    /// <summary>Asks a window to close, as its own X does.</summary>
+    public static void Close(Window window) => PostMessageW(window.Handle, CloseMessage, 0, 0);
+
+    /// <summary>A program's path, a protected game's too; "" when Windows won't say.</summary>
+    private static unsafe string ProgramOf(uint process)
+    {
+        var handle = OpenProcess(LimitedInformation, false, process);
+        if (handle == 0)
+        {
+            return "";
+        }
+
+        try
+        {
+            var path = stackalloc char[1024];
+            var size = 1024;
+            return QueryFullProcessImageNameW(handle, 0, path, ref size) ? new string(path, 0, size) : "";
+        }
+        finally
+        {
+            CloseHandle(handle);
+        }
+    }
+
+    private delegate bool EachWindow(nint handle, nint parameter);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Box
+    {
+        public int Left, Top, Right, Bottom;
+    }
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool EnumWindows(EachWindow each, nint parameter);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool IsWindowVisible(nint window);
+
+    [LibraryImport("user32.dll")]
+    private static unsafe partial int GetWindowTextW(nint window, char* text, int size);
+
+    [LibraryImport("user32.dll")]
+    private static unsafe partial int GetClassNameW(nint window, char* text, int size);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetWindowRect(nint window, out Box box);
+
+    [LibraryImport("user32.dll")]
+    private static partial uint GetWindowThreadProcessId(nint window, out uint process);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool PostMessageW(nint window, uint message, nint first, nint second);
+
+    [LibraryImport("kernel32.dll")]
+    private static partial nint OpenProcess(uint access, [MarshalAs(UnmanagedType.Bool)] bool inherit, uint process);
+
+    [LibraryImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static unsafe partial bool QueryFullProcessImageNameW(nint process, uint flags, char* path, ref int size);
+
+    [LibraryImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool CloseHandle(nint handle);
+}

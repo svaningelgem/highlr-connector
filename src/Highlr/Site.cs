@@ -1,0 +1,52 @@
+using System.Text.RegularExpressions;
+
+namespace Highlr;
+
+/// <summary>The Highlr site the app is a window on.</summary>
+public sealed record Site(Uri Address)
+{
+    /// <summary>Its Go live tab.</summary>
+    public string Live => new Uri(Address, "/live").AbsoluteUri;
+
+    /// <summary>Whether an address is one of its pages.</summary>
+    public bool Owns(string address) => Uri.TryCreate(address, UriKind.Absolute, out var page) && (page.Scheme, page.Authority) == (Address.Scheme, Address.Authority);
+
+    /// <summary>
+    /// Whether an address opens in the app's window: the site's pages, but for a platform's login, which Google refuses to
+    /// show in an app. That one and every other site open in the player's own browser, where its address bar shows.
+    /// </summary>
+    public bool Shows(string address) => Owns(address) && !new Uri(address).AbsolutePath.StartsWith("/oauth/", StringComparison.Ordinal);
+
+    /// <summary>Whether a stream may go to a server: the site's own, encrypted.</summary>
+    public bool Takes(string server) => Uri.TryCreate(server, UriKind.Absolute, out var there) && (there.Scheme, there.Host) == ("rtmps", Address.Host);
+}
+
+/// <summary>What a page says to the app: hello; live, with where to and what; the microphone's gain; stop.</summary>
+internal sealed partial record Said(string Type, string Server = "", string Key = "", string Game = "", string Mic = "", double Gain = 0)
+{
+    /// <summary>The gain asked for, within reason (dB).</summary>
+    public double Louder => Math.Clamp(Gain, 0, 20);
+
+    /// <summary>The stream it asks for: one of this PC's games, to the site's own server; null when it's anything else.</summary>
+    public Cast? For(Site site, IEnumerable<Game> games, IEnumerable<Microphone> microphones) =>
+        site.Takes(Server) && StreamKey().IsMatch(Key) && games.FirstOrDefault(game => game.Name == Game) is { } picked
+            ? new Cast(Server, Key, picked, microphones.FirstOrDefault(microphone => microphone.Id == Mic) ?? Microphone.Default, Louder)
+            : null;
+
+    [GeneratedRegex("^[0-9a-f]{32}$")]
+    private static partial Regex StreamKey();
+}
+
+/// <summary>What the page hears each second: OBS, the PC's games and microphones, what was used last, the stream, what went wrong.</summary>
+internal sealed record State(
+    ObsState Obs, IReadOnlyList<GameState> Games, IReadOnlyList<Microphone> Mics, string Mic, double Gain, bool Voices, Live? Live, string Error)
+{
+    /// <summary>What it is, for the page.</summary>
+    public string Type => "state";
+}
+
+/// <summary>OBS: there, or how far its download is, or why it isn't.</summary>
+internal sealed record ObsState(bool Ready, double Percent, string Error);
+
+/// <summary>A game to offer: whether it runs, and whether everybody's list has it.</summary>
+internal sealed record GameState(string Name, bool Running, bool Known);

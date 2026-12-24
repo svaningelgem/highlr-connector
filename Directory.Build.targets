@@ -1,0 +1,8 @@
+<Project>
+  <!-- WebView2's package brings its WPF control too, which needs WPF's own libraries -->
+  <Target Name="WithoutWpf" BeforeTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <Reference Remove="@(Reference)" Condition="$([System.String]::Copy('%(Reference.Identity)').Contains('WebView2.Wpf'))" />
+    </ItemGroup>
+  </Target>
+</Project>
