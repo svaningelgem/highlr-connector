@@ -41,7 +41,7 @@ internal sealed class MainWindow : Form
         Activated += (_, _) => Back();
         Load += async (_, _) =>
         {
-            await OpenAsync(site.Live);
+            await OpenAsync();
             second.Start();
             await GetObsAsync();
         };
@@ -70,7 +70,7 @@ internal sealed class MainWindow : Form
     }
 
     /// <summary>The site in the window, in a browser of its own: another one when that one crashes, so a stream can still be stopped.</summary>
-    private async Task OpenAsync(string page)
+    private async Task OpenAsync()
     {
         Controls.Clear();
         browser.Dispose();
@@ -105,14 +105,14 @@ internal sealed class MainWindow : Form
         {
             if (failed.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited)
             {
-                await OpenAsync(site.Live);
+                await OpenAsync();
             }
             else if (failed.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited)
             {
                 core.Reload();
             }
         };
-        core.Navigate(page);
+        core.Navigate(site.Live);
     }
 
     private static void Browse(string address)
