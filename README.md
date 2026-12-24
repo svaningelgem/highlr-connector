@@ -1,7 +1,7 @@
 # Highlr for Windows
 
 Stream your game to your [Highlr](https://highlr.com) account. Open the app, log in, pick the game, press **Go live**.
-Highlr sends the stream on to YouTube and Twitch, and makes clips of it.
+Highlr sends the stream on to YouTube and Twitch, and makes clips of your Fortnite games.
 
 There's nothing to install or set up. The app is one file, and it brings its own [OBS Studio](https://obsproject.com):
 
