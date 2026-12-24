@@ -14,6 +14,8 @@ There's nothing to install or set up. The app is one file, and it brings its own
 - **Go over to another game while you're live**, with a button on the Go live tab. Your lives get its title and thumbnail, Twitch its
   category. Tick the box there and the stream goes along by itself, once another game is full screen in front for 5
   seconds. Your browser and your desktop never get on the stream that way, and Minecraft waits for your click while its voice chat is on.
+- **Close the game and the stream stops**, two minutes later: the app shows itself with the time left. A game that crashed can come
+  back in the meantime, or you keep the stream on with a button.
 - **The video** is made by your graphics card (NVIDIA, AMD or Intel): 1080p at 60 frames per second, 12 Mbit/s.
 
 It needs Windows 10 (version 2004) or 11, 64-bit, and about 600 MB of disk space.
@@ -45,7 +47,7 @@ Highlr.exe --site https://example.com      # another server than highlr.com
 | `Site` | which addresses are the site's, what a page may ask for, what it's told |
 | `WayBack` | where the browser comes back to from a platform's login: a port of this PC, which nothing else can reach |
 | `Streamer` | a stream, from start to end: tries the encoders, watches OBS, follows the game's window |
-| `Follower` | when the player went over to another game |
+| `Follower`, `Closing` | when the player went over to another game, or closed the one that's streamed |
 | `ObsFolder`, `ObsSettings` | OBS's download, and the profile and scene written before each stream |
 | `ObsLink`, `highlr.lua` | the line to OBS: a script in it reports twice a second and takes orders, over a pipe |
 | `Games`, `Hardware`, `Desktop` | the games, microphones, graphics cards and windows of this PC |
@@ -60,11 +62,11 @@ Only pages of the site itself are heard. The app sends the page this each second
  "games": [{"name": "Minecraft", "running": true, "known": true}], "front": "Minecraft",
  "mics": [{"name": "Windows' default microphone", "id": "default"}],
  "mic": "default", "gain": 0, "follow": false, "voices": false, "error": "",
- "live": {"game": "Minecraft", "seconds": 12.5, "kbps": 12021, "dropped": 0, "frames": 750, "reconnecting": false}}
+ "live": {"game": "Minecraft", "seconds": 12.5, "kbps": 12021, "dropped": 0, "frames": 750, "reconnecting": false, "closing": null}}
 ```
 
 `front` is the running game whose window is the nearest to the front. `live` is null while there's no stream, and all zero while one
-starts. The page sends:
+starts; its `closing` has the seconds before it stops, once its game was closed. The page sends:
 
 | Message | |
 |---|---|
@@ -73,6 +75,7 @@ starts. The page sends:
 | `{"type": "game", "game"}` | the stream that's on goes over to that game |
 | `{"type": "follow", "follow"}` | whether it does so by itself when another game is played |
 | `{"type": "gain", "gain"}` | the microphone louder by so many dB |
+| `{"type": "keep"}` | go on without the game that was closed |
 | `{"type": "stop"}` | stop the stream |
 
 When the stream goes over to another game, the app tells the site itself, whatever page is open: `POST /start` with `game=`, the

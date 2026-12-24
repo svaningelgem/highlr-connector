@@ -40,7 +40,7 @@ public sealed record Site(Uri Address)
     public bool Takes(string server) => Uri.TryCreate(server, UriKind.Absolute, out var there) && (there.Scheme, there.Host) == ("rtmps", Address.Host);
 }
 
-/// <summary>What a page says to the app: hello; live, with where to and what; another game; whether to follow the player to one; the microphone's gain; stop.</summary>
+/// <summary>What a page says to the app: hello; live, with where to and what; another game; whether to follow the player to one; the microphone's gain; go on without the game that was closed; stop.</summary>
 internal sealed partial record Said(string Type, string Server = "", string Key = "", string Game = "", string Mic = "", double Gain = 0, bool Follow = false)
 {
     /// <summary>The gain asked for, within reason (dB).</summary>

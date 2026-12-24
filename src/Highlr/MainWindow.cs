@@ -37,6 +37,15 @@ internal sealed class MainWindow : Form
         this.site = site;
         streamer = new Streamer(obs, Desktop.Windows) { Follows = Follows };
         streamer.Switched += async cast => await TellAsync(cast);
+        streamer.GameClosed += () =>
+        {
+            if (browser.Source?.AbsoluteUri != site.Live)
+            {
+                browser.CoreWebView2?.Navigate(site.Live); // the page that says so
+            }
+
+            ComeUp();
+        };
         wayBack.Connected += word => BeginInvoke(() => Take(word));
         Text = "Highlr";
         using var icon = typeof(MainWindow).Assembly.GetManifestResourceStream("highlr.ico")!;
@@ -147,15 +156,21 @@ internal sealed class MainWindow : Form
         {
             (connecting, away) = ("", false);
             browser.CoreWebView2.Navigate(site.Finish(word));
-            if (WindowState == FormWindowState.Minimized)
-            {
-                WindowState = FormWindowState.Normal;
-            }
-
-            TopMost = true; // over the browser: Windows lets no program take the focus, but does let one show itself
-            Activate();
-            TopMost = false;
+            ComeUp();
         }
+    }
+
+    /// <summary>The window over all others: Windows lets no program take the focus, but does let one show itself.</summary>
+    private void ComeUp()
+    {
+        if (WindowState == FormWindowState.Minimized)
+        {
+            WindowState = FormWindowState.Normal;
+        }
+
+        TopMost = true;
+        Activate();
+        TopMost = false;
     }
 
     /// <summary>Back from the browser, a month paid there: the page shows it.</summary>
@@ -261,6 +276,9 @@ internal sealed class MainWindow : Form
             case "gain":
                 Keep(settings with { Gain = said.Louder });
                 await streamer.LouderAsync(said.Louder);
+                break;
+            case "keep":
+                streamer.KeepOn();
                 break;
             case "stop":
                 await streamer.StopAsync();

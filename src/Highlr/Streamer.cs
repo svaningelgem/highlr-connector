@@ -3,8 +3,11 @@ using System.Diagnostics;
 
 namespace Highlr;
 
-/// <summary>How the stream goes: its game, how long it's on, what goes out now, the frames lost of all since it (re)connected, whether it's connecting again.</summary>
-public sealed record Live(string Game, double Seconds, double Kbps, long Dropped, long Frames, bool Reconnecting);
+/// <summary>
+/// How the stream goes: its game, how long it's on, what goes out now, the frames lost of all since it (re)connected, whether
+/// it's connecting again; the seconds before it stops, once its game is closed.
+/// </summary>
+public sealed record Live(string Game, double Seconds, double Kbps, long Dropped, long Frames, bool Reconnecting, double? Closing = null);
 
 /// <summary>A stream, from its start to its end: OBS in the tray, watched over the line to it.</summary>
 public sealed class Streamer(ObsFolder obs, Func<bool, List<Window>> windows)
@@ -12,6 +15,7 @@ public sealed class Streamer(ObsFolder obs, Func<bool, List<Window>> windows)
     private static readonly TimeSpan ToStream = TimeSpan.FromSeconds(20), ToClose = TimeSpan.FromSeconds(10);
 
     private readonly Together together = new();
+    private Closing closing = new();
     private Cast? cast;
     private Process? process;
     private ObsLink? link;
@@ -23,6 +27,9 @@ public sealed class Streamer(ObsFolder obs, Func<bool, List<Window>> windows)
 
     /// <summary>It went over to another game.</summary>
     public event Action<Cast>? Switched;
+
+    /// <summary>Its game was closed: it stops soon, unless that comes back, or it's kept on (<see cref="KeepOn"/>).</summary>
+    public event Action? GameClosed;
 
     /// <summary>How it goes, all zero while it starts; null while there's none.</summary>
     public Live? Now { get; private set; }
@@ -44,7 +51,7 @@ public sealed class Streamer(ObsFolder obs, Func<bool, List<Window>> windows)
             return;
         }
 
-        (cast, Now, Error, stopping) = (wanted, new Live(wanted.Game.Name, 0, 0, 0, 0, false), "", false);
+        (cast, closing, Now, Error, stopping) = (wanted, new Closing(), new Live(wanted.Game.Name, 0, 0, 0, 0, false), "", false);
         try
         {
             if (wanted.Game.Start.Length > 0 && wanted.Game.In(windows(false)) is null)
@@ -97,6 +104,9 @@ public sealed class Streamer(ObsFolder obs, Func<bool, List<Window>> windows)
         return TellAsync(line => line.StopAsync());
     }
 
+    /// <summary>Goes on without the game that was closed.</summary>
+    public void KeepOn() => closing.Keep();
+
     /// <summary>The microphone louder by so many dB, on the stream that's on.</summary>
     public Task LouderAsync(double gain) => TellAsync(line => line.LouderAsync(gain));
 
@@ -147,18 +157,29 @@ public sealed class Streamer(ObsFolder obs, Func<bool, List<Window>> windows)
     {
         try
         {
-            var (follower, on, at, bytes) = (new Follower(Follows), Stopwatch.StartNew(), TimeSpan.Zero, long.MaxValue);
+            var (follower, on, at, bytes, closed) = (new Follower(Follows), Stopwatch.StartNew(), TimeSpan.Zero, long.MaxValue, "");
             Status? now;
             while ((now = await link!.NextAsync()) is { On: true })
             {
                 // sent since it last said so: it counts from 0 again when it connected again
                 var (sent, taken) = (Math.Max(0, now.Bytes - bytes), on.Elapsed - at);
                 (at, bytes) = (on.Elapsed, now.Bytes);
-                Now = new Live(cast!.Game.Name, at.TotalSeconds, sent * 8 / taken.TotalMilliseconds, now.Dropped, now.Frames, now.Reconnecting);
                 var open = windows(false);
-                if (follower.Look(cast.Game, open) is { } other)
+                if (follower.Look(cast!.Game, open) is { } other)
                 {
                     SwitchTo(other);
+                }
+
+                var (left, waited) = (closing.Look(cast.Game, open, at), Now?.Closing is not null);
+                Now = new Live(cast.Game.Name, at.TotalSeconds, sent * 8 / taken.TotalMilliseconds, now.Dropped, now.Frames, now.Reconnecting, left?.TotalSeconds);
+                if (left <= TimeSpan.Zero && !stopping)
+                {
+                    closed = $"{cast.Game.Name} was closed, so your stream stopped.";
+                    await StopAsync();
+                }
+                else if (left is not null && !waited)
+                {
+                    GameClosed?.Invoke();
                 }
 
                 if (cast.Game.In(open) is { } window && !window.Exe.Equals(captured, StringComparison.OrdinalIgnoreCase))
@@ -169,7 +190,7 @@ public sealed class Streamer(ObsFolder obs, Func<bool, List<Window>> windows)
                 }
             }
 
-            Error = stopping ? "" : now is null ? "OBS closed by itself." : "The stream was cut off: check your internet connection, then go live again.";
+            Error = stopping ? closed : now is null ? "OBS closed by itself." : "The stream was cut off: check your internet connection, then go live again.";
         }
         catch (Exception e) when (Expected(e))
         {
