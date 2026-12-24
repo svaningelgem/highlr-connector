@@ -24,6 +24,14 @@ public sealed class SiteTests : IDisposable
     public void OnlyTheSitesOwnPagesOpenInTheApp(string address, bool here) => Assert.Equal(here, Site.Shows(address));
 
     [Fact]
+    public void ALoginComesBackToThisPc()
+    {
+        Assert.Equal("https://highlr.example/oauth/youtube?as=4&then=setup&app=50123", Site.Connect("https://highlr.example/oauth/youtube?as=4&then=setup", 50123));
+        Assert.Equal("https://highlr.example/oauth/twitch?app=50123", Site.Connect("https://highlr.example/oauth/twitch", 50123));
+        Assert.Equal("https://highlr.example/connect/finish?state=a%26b", Site.Finish("a&b"));
+    }
+
+    [Fact]
     public void AStreamIsWhatThePagePicked()
     {
         var said = new Said("live", Server, Key, "Minecraft", Headset.Id, 11.1);

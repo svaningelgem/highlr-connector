@@ -6,7 +6,8 @@ Highlr sends the stream on to YouTube and Twitch, and makes clips of your Fortni
 There's nothing to install or set up. The app is one file, and it brings its own [OBS Studio](https://obsproject.com):
 
 - **Your account is the website**, shown in the app's window: your platforms, the thumbnails of your lives, your clips and
-  your chat. A platform's login and a payment open in your own browser.
+  your chat. Only a platform's own login page opens in your browser, because Google allows no other way; then you're back in the
+  app. A payment opens there too.
 - **The Go live tab** knows your PC: which game runs, your microphones, and the games Steam and Epic installed.
 - **On the stream**: the game's window, the game's sound and your microphone. Nothing else on your PC shows or can be
   heard, Discord included. (A game's own voice chat is part of its sound. For Minecraft's, the app warns you.)
@@ -42,6 +43,7 @@ Highlr.exe --site https://example.com      # another server than highlr.com
 |---|---|
 | `MainWindow` | the window: the site in [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/), and the messages to and from its page |
 | `Site` | which addresses are the site's, what a page may ask for, what it's told |
+| `WayBack` | where the browser comes back to from a platform's login: a port of this PC, which nothing else can reach |
 | `Streamer` | a stream, from start to end: tries the encoders, watches OBS, follows the game's window |
 | `Follower` | when the player went over to another game |
 | `ObsFolder`, `ObsSettings` | OBS's download, and the profile and scene written before each stream |
@@ -75,6 +77,10 @@ starts. The page sends:
 
 When the stream goes over to another game, the app tells the site itself, whatever page is open: `POST /start` with `game=`, the
 stream key in `X-Highlr-Key`.
+
+A platform's login goes to the player's browser. The app adds `app=<port>` to the site's `/oauth/<platform>`, follows it to the platform's
+address, and opens that in the browser. After the login the site sends the browser to `http://127.0.0.1:<port>/?connected=<word>`, and
+the app takes the login at `/connect/finish?state=<word>` with its own login. So it's always for the app's account.
 
 ### A new OBS
 

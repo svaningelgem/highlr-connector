@@ -10,7 +10,8 @@ namespace Highlr;
 ///
 /// The page and the app talk through the browser in the window (WebView2): each second the page hears how things are here
 /// (<see cref="State"/>); it says what to stream, when to stop and how loud the microphone goes (<see cref="Said"/>). The
-/// site itself hears when the stream goes over to another game: any page may be open then.
+/// site itself hears when the stream goes over to another game: any page may be open then. Only a platform's login and a
+/// payment open in the player's browser; from a login it comes back here (<see cref="WayBack"/>).
 /// </summary>
 internal sealed class MainWindow : Form
 {
@@ -22,11 +23,12 @@ internal sealed class MainWindow : Form
     private readonly System.Windows.Forms.Timer second = new() { Interval = 1000 };
     private readonly ObsFolder obs = new(Home, ObsBuild.Current);
     private readonly Streamer streamer;
+    private readonly WayBack wayBack = new();
     private WebView2 browser = new();
     private Settings settings = Settings.Load(Home);
     private List<Game> games = Library.Here.Games();
     private double percent;
-    private string obsError = "";
+    private string obsError = "", connecting = "";
     private bool looking, away;
 
     /// <summary>A window on that site.</summary>
@@ -35,6 +37,7 @@ internal sealed class MainWindow : Form
         this.site = site;
         streamer = new Streamer(obs, Desktop.Windows) { Follows = Follows };
         streamer.Switched += async cast => await TellAsync(cast);
+        wayBack.Connected += word => BeginInvoke(() => Take(word));
         Text = "Highlr";
         using var icon = typeof(MainWindow).Assembly.GetManifestResourceStream("highlr.ico")!;
         Icon = new Icon(icon);
@@ -86,9 +89,20 @@ internal sealed class MainWindow : Form
         core.Settings.IsStatusBarEnabled = false;
         core.NavigationStarting += (_, going) =>
         {
-            if (!site.Shows(going.Uri))
+            if (site.Shows(going.Uri) || going.Uri == connecting)
             {
-                going.Cancel = away = true;
+                return;
+            }
+
+            going.Cancel = true;
+            if (site.Owns(going.Uri))
+            {
+                connecting = site.Connect(going.Uri, wayBack.Port); // the site sends that on to the platform's login
+                BeginInvoke(() => core.Navigate(connecting));
+            }
+            else
+            {
+                away = true;
                 Browse(going.Uri);
             }
         };
@@ -126,7 +140,18 @@ internal sealed class MainWindow : Form
         }
     }
 
-    /// <summary>Back from the browser, a platform connected or a month paid there: the page shows it.</summary>
+    /// <summary>A platform's login came back from the player's browser: the app's account takes it, in this window.</summary>
+    private void Take(string word)
+    {
+        if (connecting.Length > 0) // asked for here
+        {
+            (connecting, away) = ("", false);
+            browser.CoreWebView2.Navigate(site.Finish(word));
+            Activate();
+        }
+    }
+
+    /// <summary>Back from the browser, a month paid there: the page shows it.</summary>
     private void Back()
     {
         if (away)

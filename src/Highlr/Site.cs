@@ -12,10 +12,17 @@ public sealed record Site(Uri Address)
     public bool Owns(string address) => Uri.TryCreate(address, UriKind.Absolute, out var page) && (page.Scheme, page.Authority) == (Address.Scheme, Address.Authority);
 
     /// <summary>
-    /// Whether an address opens in the app's window: the site's pages, but for a platform's login, which Google refuses to
-    /// show in an app. That one and every other site open in the player's own browser, where its address bar shows.
+    /// Whether an address opens in the app's window as it is: the site's pages, but for the way to a platform's login
+    /// (<see cref="Connect"/>). The login itself, which Google refuses to show in an app, and every other site open in the player's
+    /// own browser, where its address bar shows.
     /// </summary>
     public bool Shows(string address) => Owns(address) && !new Uri(address).AbsolutePath.StartsWith("/oauth/", StringComparison.Ordinal);
+
+    /// <summary>The way to a platform's login, one of the site's addresses, for the browser to come back from it to that port of this PC (<see cref="WayBack"/>).</summary>
+    public string Connect(string address, int port) => new Uri(Address, $"{address}{(address.Contains('?') ? '&' : '?')}app={port}").AbsoluteUri;
+
+    /// <summary>Where the app's account takes a login that came back, by its word.</summary>
+    public string Finish(string word) => new Uri(Address, $"/connect/finish?state={Uri.EscapeDataString(word)}").AbsoluteUri;
 
     /// <summary>
     /// Tells the site that an account's stream, by its key, is another game's from now on: the lives' titles, their pictures
