@@ -34,6 +34,12 @@ public sealed partial class Library(string? steam, string epic)
         Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam")?.GetValue("SteamPath") as string,
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Epic", "EpicGamesLauncher", "Data", "Manifests"));
 
+    /// <summary>
+    /// The game a window in use shows someone playing: one known here by its window, another only full screen. Steam and Epic
+    /// give a game's folder, so its launcher would do too, or a tool Steam lists among its games.
+    /// </summary>
+    public static Game? Played(IEnumerable<Game> games, Window window) => games.FirstOrDefault(game => game.Owns(window) && (window.Full || Known.Contains(game)));
+
     /// <summary>Every game, those known first, the others by name.</summary>
     public List<Game> Games() =>
         [.. Known, .. Steam().Concat(Epic()).Where(game => Known.All(known => known.Name != game.Name)).DistinctBy(game => game.Name).OrderBy(game => game.Name)];
@@ -100,15 +106,30 @@ public sealed partial class Library(string? steam, string epic)
     private static partial Regex Entry();
 
     /// <summary>What Steam installs that's no game.</summary>
-    [GeneratedRegex("^(Steamworks |Proton|Steam Linux Runtime|SteamVR)")]
+    [GeneratedRegex("^(Steamworks |Proton|Steam Linux Runtime|SteamVR|(Wallpaper Engine|OBS Studio|VTube Studio|Soundpad|Lossless Scaling)$)")]
     private static partial Regex Tool();
 }
 
 /// <summary>Minecraft's voice chat (the mod Simple Voice Chat): the others' voices play in the game's own sound, so they'd be on the stream.</summary>
 public static class VoiceChat
 {
-    /// <summary>Whether it's on where Minecraft was last played (its own launcher's folder or a Prism instance): unless its settings say disabled.</summary>
+    /// <summary>
+    /// Whether it's on where Minecraft was last played (its own launcher's folder or a Prism instance): unless its settings
+    /// say disabled. On too while the game writes what's read here.
+    /// </summary>
     public static bool On(string roaming)
+    {
+        try
+        {
+            return OnIn(roaming);
+        }
+        catch (IOException)
+        {
+            return true;
+        }
+    }
+
+    private static bool OnIn(string roaming)
     {
         var prism = Path.Combine(roaming, "PrismLauncher", "instances");
         var instances = Directory.Exists(prism) ? Directory.EnumerateDirectories(prism).SelectMany(instance => Directory.EnumerateDirectories(instance, "*minecraft")) : [];

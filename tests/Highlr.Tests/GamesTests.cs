@@ -76,6 +76,56 @@ public sealed class GamesTests : IDisposable
     }
 
     [Fact]
+    public void AnInstalledGameIsPlayedOnceItIsFullScreen()
+    {
+        var (one, tool) = (new Game("One", Folder: @"D:\Games\One"), Of(@"C:\tool.exe") with { Full = true });
+        Game[] games = [.. Library.Known, one];
+        Assert.Null(Library.Played(games, Of(@"D:\Games\One\Launcher.exe")));
+        Assert.Equal(one, Library.Played(games, Of(@"D:\Games\One\one.exe") with { Full = true }));
+        Assert.Equal("Minecraft", Library.Played(games, Of(@"C:\Java\bin\javaw.exe", "GLFW30"))?.Name);
+        Assert.Null(Library.Played(games, tool));
+    }
+
+    [Fact]
+    public void SteamsToolsAreNoGames()
+    {
+        scratch.Write("steam/steamapps/libraryfolders.vdf", $$"""{ "0" { "path"  "{{scratch.At("steam").Replace(@"\", @"\\")}}" } }""");
+        foreach (var (id, name) in new[] { (1, "Wallpaper Engine"), (2, "Proton 9.0"), (3, "Proton Runner"), (4, "Soundpad Wars") })
+        {
+            scratch.Write($"steam/steamapps/appmanifest_{id}.acf", $$"""{ "appid"  "{{id}}" "name"  "{{name}}" "installdir"  "{{id}}" }""");
+        }
+
+        Assert.Equal(["Soundpad Wars"], new Library(scratch.At("steam"), scratch.At("none")).Games().Skip(Library.Known.Length).Select(game => game.Name));
+    }
+
+    [Fact]
+    public async Task AWindowOverTheWholeScreenIsFullScreenAndTheOneInUseInFront()
+    {
+        // a window needs a thread of its own kind
+        var seen = new TaskCompletionSource<(bool Full, bool Smaller, bool Maximized, bool Used, bool Front)>();
+        var desktop = new Thread(() =>
+        {
+            using var maximized = new Form { Text = $"maximized {Guid.NewGuid()}", WindowState = FormWindowState.Maximized };
+            using var full = new Form { Text = $"full {Guid.NewGuid()}", FormBorderStyle = FormBorderStyle.None, StartPosition = FormStartPosition.Manual };
+            Window Seen(Form form) => Desktop.Windows().Single(window => window.Title == form.Text);
+            maximized.Show();
+            full.Bounds = Screen.PrimaryScreen!.Bounds;
+            full.Show();
+            full.Activate();
+            Application.DoEvents();
+            var (whole, other, used) = (Seen(full), Seen(maximized), Desktop.Windows().Any(window => window.Front));
+            full.Height -= 1;
+            seen.SetResult((whole.Full, Seen(full).Full, other.Full, used, whole.Front && !other.Front));
+        });
+        desktop.SetApartmentState(ApartmentState.STA);
+        desktop.Start();
+        var (isFull, smaller, titled, inUse, inFront) = await seen.Task;
+        Assert.Equal((true, false, false), (isFull, smaller, titled));
+        Assert.SkipUnless(inUse, "nobody's at this desktop, so no window is in front");
+        Assert.True(inFront);
+    }
+
+    [Fact]
     public void AWindowIsNamedAsObsNamesOne() =>
         Assert.Equal("Quest #22 9#3A the end:Any:quest.exe", (Of(@"C:\quest.exe") with { Title = "Quest # 9: the end" }).ForObs);
 
@@ -93,6 +143,17 @@ public sealed class GamesTests : IDisposable
         }
 
         Assert.Equal(on, VoiceChat.On(scratch.Folder));
+    }
+
+    [Fact]
+    public void VoiceChatIsOnWhileItsSettingsAreWritten()
+    {
+        scratch.Write(".minecraft/logs/latest.log");
+        scratch.Write(".minecraft/mods/voicechat-fabric-1.0.jar");
+        var settings = scratch.Write(".minecraft/config/voicechat/voicechat-client.properties", "disabled=true\n");
+        Assert.False(VoiceChat.On(scratch.Folder));
+        using var writing = new FileStream(settings, FileMode.Open, FileAccess.Write, FileShare.ReadWrite);
+        Assert.True(VoiceChat.On(scratch.Folder));
     }
 
     [Fact]

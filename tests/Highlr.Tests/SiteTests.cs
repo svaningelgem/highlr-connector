@@ -1,3 +1,4 @@
+using System.Net;
 using Xunit;
 
 namespace Highlr.Tests;
@@ -42,6 +43,25 @@ public sealed class SiteTests : IDisposable
     public void NothingElseIsStreamed(string server, string key, string game) => Assert.Null(new Said("live", server, key, game).For(Site, Library.Known, []));
 
     [Fact]
+    public async Task TheSiteHearsWhichGameTheStreamIsOf()
+    {
+        var hears = new Hears();
+        await Site.PlaysAsync(new HttpClient(hears), Key, "One & Two");
+        Assert.Equal(("POST https://highlr.example/start", Key, "game=One+%26+Two"), hears.Heard);
+        hears.Answer = HttpStatusCode.BadGateway;
+        await Assert.ThrowsAsync<HttpRequestException>(() => Site.PlaysAsync(new HttpClient(hears), Key, "Two"));
+    }
+
+    [Fact]
+    public void AStreamFollowsToAnotherGameUnlessToldNotTo()
+    {
+        scratch.Write("home/settings.json", """{"Microphone": "{mic}", "Gain": 6}""");
+        Assert.Equal(new Settings("{mic}", 6, Follow: true), Settings.Load(scratch.At("home")));
+        new Settings(Follow: false).Save(scratch.At("home"));
+        Assert.False(Settings.Load(scratch.At("home")).Follow);
+    }
+
+    [Fact]
     public void WhatWasUsedLastIsRemembered()
     {
         Assert.Equal(new Settings(), Settings.Load(scratch.At("home")));
@@ -49,5 +69,18 @@ public sealed class SiteTests : IDisposable
         Assert.Equal(new Settings(Headset.Id, 6), Settings.Load(scratch.At("home")));
         scratch.Write("home/settings.json", "{ half a fi");
         Assert.Equal(new Settings(), Settings.Load(scratch.At("home")));
+    }
+
+    private sealed class Hears : HttpMessageHandler
+    {
+        public (string Asked, string Key, string Said) Heard { get; private set; }
+
+        public HttpStatusCode Answer { get; set; } = HttpStatusCode.OK;
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel)
+        {
+            Heard = ($"{request.Method} {request.RequestUri}", request.Headers.GetValues("X-Highlr-Key").Single(), await request.Content!.ReadAsStringAsync(cancel));
+            return new HttpResponseMessage(Answer);
+        }
     }
 }

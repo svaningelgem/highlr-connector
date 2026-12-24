@@ -110,6 +110,22 @@ public sealed class ObsTests : IDisposable
     }
 
     [Fact]
+    public async Task AnotherGamesCursorShowsOrNot()
+    {
+        using var link = new ObsLink();
+        var first = link.NextAsync();
+        await using var obs = new NamedPipeClientStream(".", link.Name, PipeDirection.InOut, PipeOptions.Asynchronous);
+        await obs.ConnectAsync(TestContext.Current.CancellationToken);
+        await obs.WriteAsync("1 0 0 0 0\n"u8.ToArray(), TestContext.Current.CancellationToken);
+        await first;
+        await link.CursorAsync(true);
+        await link.CursorAsync(false);
+        using var hears = new StreamReader(obs);
+        Assert.Equal("cursor 1", await hears.ReadLineAsync(TestContext.Current.CancellationToken));
+        Assert.Equal("cursor 0", await hears.ReadLineAsync(TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
     public async Task ASecondObsIsNotStarted()
     {
         var streamer = new Streamer(new ObsFolder(scratch.Folder, ObsBuild.Current), _ => [new Window(1, 2, @"C:\Program Files\obs-studio\bin\64bit\obs64.exe", "Qt", "OBS", 0)]);

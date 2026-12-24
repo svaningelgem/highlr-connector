@@ -9,12 +9,14 @@ namespace Highlr;
 /// The app's window: the Highlr site, logged in to the player's account, and what its Go live tab needs from this PC.
 ///
 /// The page and the app talk through the browser in the window (WebView2): each second the page hears how things are here
-/// (<see cref="State"/>); it says what to stream, when to stop and how loud the microphone goes (<see cref="Said"/>).
+/// (<see cref="State"/>); it says what to stream, when to stop and how loud the microphone goes (<see cref="Said"/>). The
+/// site itself hears when the stream goes over to another game: any page may be open then.
 /// </summary>
 internal sealed class MainWindow : Form
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private static readonly string Home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Highlr");
+    private static readonly HttpClient Http = new() { DefaultRequestHeaders = { { "User-Agent", "highlr-connector" } } };
 
     private readonly Site site;
     private readonly System.Windows.Forms.Timer second = new() { Interval = 1000 };
@@ -31,7 +33,8 @@ internal sealed class MainWindow : Form
     public MainWindow(Site site)
     {
         this.site = site;
-        streamer = new Streamer(obs, Desktop.Windows);
+        streamer = new Streamer(obs, Desktop.Windows) { Follows = Follows };
+        streamer.Switched += async cast => await TellAsync(cast);
         Text = "Highlr";
         using var icon = typeof(MainWindow).Assembly.GetManifestResourceStream("highlr.ico")!;
         Icon = new Icon(icon);
@@ -142,14 +145,35 @@ internal sealed class MainWindow : Form
 
         try
         {
-            using var http = new HttpClient();
-            http.DefaultRequestHeaders.UserAgent.ParseAdd("highlr-connector");
             var far = new Progress<double>(done => percent = done);
-            await Task.Run(() => obs.GetAsync(http, far));
+            await Task.Run(() => obs.GetAsync(Http, far));
         }
         catch (Exception e) when (e is HttpRequestException or IOException or InvalidDataException or UnauthorizedAccessException or OperationCanceledException)
         {
             obsError = $"OBS couldn't be downloaded: {e.Message} Close Highlr and open it again to try once more.";
+        }
+    }
+
+    private static bool Voices => VoiceChat.On(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData));
+
+    /// <summary>The game a window in front shows someone playing, if the stream goes over to it by itself: not to Minecraft with its voice chat on.</summary>
+    private Game? Follows(Window front) =>
+        settings.Follow && Library.Played(games, front) is { } game && !(game.Name == "Minecraft" && Voices) ? game : null;
+
+    /// <summary>Tells the site which game the stream went over to; again until it heard it, or it's yet another one.</summary>
+    private async Task TellAsync(Cast cast)
+    {
+        while (streamer.Now?.Game == cast.Game.Name)
+        {
+            try
+            {
+                await site.PlaysAsync(Http, cast.Key, cast.Game.Name);
+                return;
+            }
+            catch (Exception e) when (e is HttpRequestException or OperationCanceledException)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(5));
+            }
         }
     }
 
@@ -170,14 +194,10 @@ internal sealed class MainWindow : Form
                 return new State(
                     new ObsState(obs.Ready, percent, obsError),
                     [.. games.Select(game => new GameState(game.Name, game.In(windows) is not null, Library.Known.Contains(game)))],
-                    Hardware.Microphones(), settings.Microphone, settings.Gain,
-                    VoiceChat.On(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData)), streamer.Now, streamer.Error);
+                    (from window in windows from game in games where game.Owns(window) select game.Name).FirstOrDefault(""),
+                    Hardware.Microphones(), settings.Microphone, settings.Gain, settings.Follow, Voices, streamer.Now, streamer.Error);
             });
             browser.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(state, Json));
-        }
-        catch (IOException)
-        {
-            // a game was writing what was read: the next look will do
         }
         finally
         {
@@ -194,11 +214,17 @@ internal sealed class MainWindow : Form
                 await LookAsync();
                 break;
             case "live" when obs.Ready && said.For(site, games, Hardware.Microphones()) is { } cast:
-                Keep(new Settings(cast.Microphone.Id, cast.Gain));
+                Keep(settings with { Microphone = cast.Microphone.Id, Gain = cast.Gain });
                 await streamer.StartAsync(cast, Hardware.GraphicsCards());
                 break;
             case "live":
                 streamer.Error = "Highlr can't stream that. Close it, open it again, and pick a game once more.";
+                break;
+            case "game" when games.Find(game => game.Name == said.Game) is { } game:
+                streamer.SwitchTo(game);
+                break;
+            case "follow":
+                Keep(settings with { Follow = said.Follow });
                 break;
             case "gain":
                 Keep(settings with { Gain = said.Louder });

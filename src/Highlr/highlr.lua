@@ -51,6 +51,9 @@ local orders = {
   gain = function(db)
     change("Mic", "Gain", obs.obs_data_set_double, "db", tonumber(db))
   end,
+  cursor = function(shown)
+    change("Game", nil, obs.obs_data_set_bool, "capture_cursor", shown == "1")
+  end,
   window = function(window)
     change("Game", nil, obs.obs_data_set_string, "window", window)
     change("Game sound", nil, obs.obs_data_set_string, "window", window)

@@ -2,8 +2,8 @@ using System.Text.Json;
 
 namespace Highlr;
 
-/// <summary>What the app remembers: the microphone last used and how much louder it goes (dB).</summary>
-public sealed record Settings(string Microphone = "", double Gain = 0)
+/// <summary>What the app remembers: the microphone last used, how much louder it goes (dB), whether a stream follows the player to another game.</summary>
+public sealed record Settings(string Microphone = "", double Gain = 0, bool Follow = true)
 {
     private const string Name = "settings.json";
 

@@ -3,8 +3,8 @@ using System.Diagnostics;
 
 namespace Highlr;
 
-/// <summary>How the stream goes: how long it's on, what goes out now, the frames lost of all since it (re)connected, whether it's connecting again.</summary>
-public sealed record Live(double Seconds, double Kbps, long Dropped, long Frames, bool Reconnecting);
+/// <summary>How the stream goes: its game, how long it's on, what goes out now, the frames lost of all since it (re)connected, whether it's connecting again.</summary>
+public sealed record Live(string Game, double Seconds, double Kbps, long Dropped, long Frames, bool Reconnecting);
 
 /// <summary>A stream, from its start to its end: OBS in the tray, watched over the line to it.</summary>
 public sealed class Streamer(ObsFolder obs, Func<bool, List<Window>> windows)
@@ -12,10 +12,17 @@ public sealed class Streamer(ObsFolder obs, Func<bool, List<Window>> windows)
     private static readonly TimeSpan ToStream = TimeSpan.FromSeconds(20), ToClose = TimeSpan.FromSeconds(10);
 
     private readonly Together together = new();
+    private Cast? cast;
     private Process? process;
     private ObsLink? link;
     private string captured = "";
     private bool stopping;
+
+    /// <summary>The game a window in front shows someone playing, where the stream goes over to it by itself: none unless this says so.</summary>
+    public Func<Window, Game?> Follows { get; init; } = _ => null;
+
+    /// <summary>It went over to another game.</summary>
+    public event Action<Cast>? Switched;
 
     /// <summary>How it goes, all zero while it starts; null while there's none.</summary>
     public Live? Now { get; private set; }
@@ -24,7 +31,7 @@ public sealed class Streamer(ObsFolder obs, Func<bool, List<Window>> windows)
     public string Error { get; set; } = "";
 
     /// <summary>Starts one, and its game if it isn't on yet: with the first of the PC's encoders that works.</summary>
-    public async Task StartAsync(Cast cast, IReadOnlyCollection<string> cards)
+    public async Task StartAsync(Cast wanted, IReadOnlyCollection<string> cards)
     {
         if (Now is not null)
         {
@@ -37,19 +44,19 @@ public sealed class Streamer(ObsFolder obs, Func<bool, List<Window>> windows)
             return;
         }
 
-        (Now, Error, stopping) = (new Live(0, 0, 0, 0, false), "", false);
+        (cast, Now, Error, stopping) = (wanted, new Live(wanted.Game.Name, 0, 0, 0, 0, false), "", false);
         try
         {
-            if (cast.Game.Start.Length > 0 && cast.Game.In(windows(false)) is null)
+            if (wanted.Game.Start.Length > 0 && wanted.Game.In(windows(false)) is null)
             {
-                Process.Start(new ProcessStartInfo(cast.Game.Start) { UseShellExecute = true });
+                Process.Start(new ProcessStartInfo(wanted.Game.Start) { UseShellExecute = true });
             }
 
             foreach (var encoder in Encoder.For(cards))
             {
-                if (await TryAsync(cast, encoder))
+                if (await TryAsync(wanted, encoder))
                 {
-                    _ = WatchAsync(cast.Game);
+                    _ = WatchAsync();
                     return;
                 }
 
@@ -69,6 +76,18 @@ public sealed class Streamer(ObsFolder obs, Func<bool, List<Window>> windows)
 
         End();
         Now = null;
+    }
+
+    /// <summary>Has the stream that's on show another game: its window once it has one, the sound with it.</summary>
+    public void SwitchTo(Game game)
+    {
+        if (Now is null || cast!.Game == game)
+        {
+            return;
+        }
+
+        (cast, captured, Now) = (cast with { Game = game }, "", Now with { Game = game.Name });
+        Switched?.Invoke(cast);
     }
 
     /// <summary>Stops it.</summary>
@@ -124,20 +143,28 @@ public sealed class Streamer(ObsFolder obs, Func<bool, List<Window>> windows)
         return false;
     }
 
-    private async Task WatchAsync(Game game)
+    private async Task WatchAsync()
     {
         try
         {
-            var (on, at, bytes) = (Stopwatch.StartNew(), TimeSpan.Zero, long.MaxValue);
+            var (follower, on, at, bytes) = (new Follower(Follows), Stopwatch.StartNew(), TimeSpan.Zero, long.MaxValue);
             Status? now;
             while ((now = await link!.NextAsync()) is { On: true })
             {
                 // sent since it last said so: it counts from 0 again when it connected again
                 var (sent, taken) = (Math.Max(0, now.Bytes - bytes), on.Elapsed - at);
-                (Now, at, bytes) = (new Live(on.Elapsed.TotalSeconds, sent * 8 / taken.TotalMilliseconds, now.Dropped, now.Frames, now.Reconnecting), on.Elapsed, now.Bytes);
-                if (game.In(windows(false)) is { } window && !window.Exe.Equals(captured, StringComparison.OrdinalIgnoreCase))
+                (at, bytes) = (on.Elapsed, now.Bytes);
+                Now = new Live(cast!.Game.Name, at.TotalSeconds, sent * 8 / taken.TotalMilliseconds, now.Dropped, now.Frames, now.Reconnecting);
+                var open = windows(false);
+                if (follower.Look(cast.Game, open) is { } other)
                 {
-                    captured = window.Exe; // the game's here, or its launcher made place for it
+                    SwitchTo(other);
+                }
+
+                if (cast.Game.In(open) is { } window && !window.Exe.Equals(captured, StringComparison.OrdinalIgnoreCase))
+                {
+                    captured = window.Exe; // the game's here, or its launcher made place for it, or it's another one now
+                    await link.CursorAsync(cast.Game.Cursor);
                     await link.CaptureAsync(window);
                 }
             }

@@ -54,6 +54,9 @@ public sealed class ObsLink : IDisposable
     /// <summary>Makes the microphone louder by so many dB.</summary>
     public Task LouderAsync(double gain) => SayAsync(string.Create(CultureInfo.InvariantCulture, $"gain {gain}"));
 
+    /// <summary>Has the mouse's cursor on the game's picture, or not.</summary>
+    public Task CursorAsync(bool shown) => SayAsync($"cursor {(shown ? 1 : 0)}");
+
     /// <summary>Has it capture another window, and its sound.</summary>
     public Task CaptureAsync(Window window) => SayAsync($"window {window.ForObs.ReplaceLineEndings(" ")}");
 

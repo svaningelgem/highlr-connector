@@ -2,8 +2,11 @@ using System.Runtime.InteropServices;
 
 namespace Highlr;
 
-/// <summary>A window on the desktop: the program it's of, its class and title, and how big it is.</summary>
-public sealed record Window(nint Handle, int Process, string Program, string Class, string Title, int Area)
+/// <summary>
+/// A window on the desktop: the program it's of, its class and title, how big it is; whether it's the one in use, and
+/// whether it's full screen: over all of its screen, without a title bar.
+/// </summary>
+public sealed record Window(nint Handle, int Process, string Program, string Class, string Title, int Area, bool Front = false, bool Full = false)
 {
     /// <summary>The program's file name: how OBS finds a game's window.</summary>
     public string Exe => Path.GetFileName(Program);
@@ -19,12 +22,15 @@ internal static partial class Desktop
 {
     private const uint LimitedInformation = 0x1000;
     private const uint CloseMessage = 0x0010;
+    private const int Style = -16;
+    private const int TitleBar = 0x00C00000;
 
     /// <summary>The windows on the desktop, front to back; with <paramref name="hidden"/> those that don't show too (OBS in the tray).</summary>
     public static unsafe List<Window> Windows(bool hidden = false)
     {
         var found = new List<Window>();
         var programs = new Dictionary<uint, string>();
+        var front = GetForegroundWindow();
         EnumWindows((handle, _) =>
         {
             var text = stackalloc char[512];
@@ -39,7 +45,10 @@ internal static partial class Desktop
 
                 GetWindowRect(handle, out var at);
                 var type = new string(text, 0, GetClassNameW(handle, text, 512));
-                found.Add(new Window(handle, (int)process, program, type, title, Math.Max(0, at.Right - at.Left) * Math.Max(0, at.Bottom - at.Top)));
+                var area = Math.Max(0, at.Right - at.Left) * Math.Max(0, at.Bottom - at.Top);
+                var full = Rectangle.FromLTRB(at.Left, at.Top, at.Right, at.Bottom).Contains(Screen.FromHandle(handle).Bounds)
+                    && (GetWindowLongW(handle, Style) & TitleBar) != TitleBar;
+                found.Add(new Window(handle, (int)process, program, type, title, area, handle == front, full));
             }
 
             return true;
@@ -96,6 +105,12 @@ internal static partial class Desktop
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool GetWindowRect(nint window, out Box box);
+
+    [LibraryImport("user32.dll")]
+    private static partial nint GetForegroundWindow();
+
+    [LibraryImport("user32.dll")]
+    private static partial int GetWindowLongW(nint window, int what);
 
     [LibraryImport("user32.dll")]
     private static partial uint GetWindowThreadProcessId(nint window, out uint process);

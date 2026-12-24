@@ -17,12 +17,24 @@ public sealed record Site(Uri Address)
     /// </summary>
     public bool Shows(string address) => Owns(address) && !new Uri(address).AbsolutePath.StartsWith("/oauth/", StringComparison.Ordinal);
 
+    /// <summary>
+    /// Tells the site that an account's stream, by its key, is another game's from now on: the lives' titles, their pictures
+    /// and the clips go by it. HttpRequestException, or OperationCanceledException, when it couldn't be told.
+    /// </summary>
+    public async Task PlaysAsync(HttpClient http, string key, string game)
+    {
+        using var said = new HttpRequestMessage(HttpMethod.Post, new Uri(Address, "/start")) { Content = new FormUrlEncodedContent([new("game", game)]) };
+        said.Headers.Add("X-Highlr-Key", key);
+        using var heard = await http.SendAsync(said);
+        heard.EnsureSuccessStatusCode();
+    }
+
     /// <summary>Whether a stream may go to a server: the site's own, encrypted.</summary>
     public bool Takes(string server) => Uri.TryCreate(server, UriKind.Absolute, out var there) && (there.Scheme, there.Host) == ("rtmps", Address.Host);
 }
 
-/// <summary>What a page says to the app: hello; live, with where to and what; the microphone's gain; stop.</summary>
-internal sealed partial record Said(string Type, string Server = "", string Key = "", string Game = "", string Mic = "", double Gain = 0)
+/// <summary>What a page says to the app: hello; live, with where to and what; another game; whether to follow the player to one; the microphone's gain; stop.</summary>
+internal sealed partial record Said(string Type, string Server = "", string Key = "", string Game = "", string Mic = "", double Gain = 0, bool Follow = true)
 {
     /// <summary>The gain asked for, within reason (dB).</summary>
     public double Louder => Math.Clamp(Gain, 0, 20);
@@ -37,9 +49,10 @@ internal sealed partial record Said(string Type, string Server = "", string Key 
     private static partial Regex StreamKey();
 }
 
-/// <summary>What the page hears each second: OBS, the PC's games and microphones, what was used last, the stream, what went wrong.</summary>
+/// <summary>What the page hears each second: OBS, the PC's games (and the one in front, or last there) and microphones, what was used last, the stream, what went wrong.</summary>
 internal sealed record State(
-    ObsState Obs, IReadOnlyList<GameState> Games, IReadOnlyList<Microphone> Mics, string Mic, double Gain, bool Voices, Live? Live, string Error)
+    ObsState Obs, IReadOnlyList<GameState> Games, string Front, IReadOnlyList<Microphone> Mics, string Mic, double Gain, bool Follow, bool Voices, Live? Live,
+    string Error)
 {
     /// <summary>What it is, for the page.</summary>
     public string Type => "state";
