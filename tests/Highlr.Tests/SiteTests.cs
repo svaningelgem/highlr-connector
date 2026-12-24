@@ -53,12 +53,12 @@ public sealed class SiteTests : IDisposable
     }
 
     [Fact]
-    public void AStreamFollowsToAnotherGameUnlessToldNotTo()
+    public void AStreamFollowsToAnotherGameOnlyWhenToldTo()
     {
         scratch.Write("home/settings.json", """{"Microphone": "{mic}", "Gain": 6}""");
-        Assert.Equal(new Settings("{mic}", 6, Follow: true), Settings.Load(scratch.At("home")));
-        new Settings(Follow: false).Save(scratch.At("home"));
-        Assert.False(Settings.Load(scratch.At("home")).Follow);
+        Assert.Equal(new Settings("{mic}", 6, FollowGame: false), Settings.Load(scratch.At("home")));
+        new Settings(FollowGame: true).Save(scratch.At("home"));
+        Assert.True(Settings.Load(scratch.At("home")).FollowGame);
     }
 
     [Fact]

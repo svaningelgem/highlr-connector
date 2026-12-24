@@ -158,7 +158,7 @@ internal sealed class MainWindow : Form
 
     /// <summary>The game a window in front shows someone playing, if the stream goes over to it by itself: not to Minecraft with its voice chat on.</summary>
     private Game? Follows(Window front) =>
-        settings.Follow && Library.Played(games, front) is { } game && !(game.Name == "Minecraft" && Voices) ? game : null;
+        settings.FollowGame && Library.Played(games, front) is { } game && !(game.Name == "Minecraft" && Voices) ? game : null;
 
     /// <summary>Tells the site which game the stream went over to; again until it heard it, or it's yet another one.</summary>
     private async Task TellAsync(Cast cast)
@@ -195,7 +195,7 @@ internal sealed class MainWindow : Form
                     new ObsState(obs.Ready, percent, obsError),
                     [.. games.Select(game => new GameState(game.Name, game.In(windows) is not null, Library.Known.Contains(game)))],
                     (from window in windows from game in games where game.Owns(window) select game.Name).FirstOrDefault(""),
-                    Hardware.Microphones(), settings.Microphone, settings.Gain, settings.Follow, Voices, streamer.Now, streamer.Error);
+                    Hardware.Microphones(), settings.Microphone, settings.Gain, settings.FollowGame, Voices, streamer.Now, streamer.Error);
             });
             browser.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(state, Json));
         }
@@ -224,7 +224,7 @@ internal sealed class MainWindow : Form
                 streamer.SwitchTo(game);
                 break;
             case "follow":
-                Keep(settings with { Follow = said.Follow });
+                Keep(settings with { FollowGame = said.Follow });
                 break;
             case "gain":
                 Keep(settings with { Gain = said.Louder });
