@@ -147,7 +147,14 @@ internal sealed class MainWindow : Form
         {
             (connecting, away) = ("", false);
             browser.CoreWebView2.Navigate(site.Finish(word));
+            if (WindowState == FormWindowState.Minimized)
+            {
+                WindowState = FormWindowState.Normal;
+            }
+
+            TopMost = true; // over the browser: Windows lets no program take the focus, but does let one show itself
             Activate();
+            TopMost = false;
         }
     }
 

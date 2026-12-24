@@ -63,7 +63,7 @@ public sealed class WayBack : IDisposable
             var came = HttpUtility.ParseQueryString(asked.Split(' ') is ["GET", ['/', '?', .. var query], _] ? query : "");
             var said = (came["connected"], came["refused"]) switch
             {
-                ({ } _, _) => "Done. Go back to Highlr: you can close this tab.",
+                ({ } _, _) => "Done. Highlr goes on in its own window: you can close this tab.",
                 (_, { } why) => $"Nothing was connected. {why}",
                 _ => "",
             };
