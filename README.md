@@ -3,12 +3,15 @@
 Stream your game to your [Highlr](https://highlr.com) account. Open the app, log in, pick the game, press **Go live**.
 Highlr sends the stream on to YouTube and Twitch, and makes clips of your Fortnite games.
 
-There's nothing to install or set up. The app is one file, and it brings its own [OBS Studio](https://obsproject.com):
+**[Download Highlr.exe](https://github.com/svaningelgem/highlr-connector/releases/latest/download/Highlr.exe)** and start it: there's nothing to
+install or set up. It's one file, it brings its own [OBS Studio](https://obsproject.com), and it keeps itself up to date. Windows doesn't
+know it yet, so it may warn you the first time: choose More info, Run anyway.
 
 - **Your account is the website**, shown in the app's window: your platforms, the thumbnails of your lives, your clips and
   your chat. Only a platform's own login page opens in your browser, because Google allows no other way; then you're back in the
   app. A payment opens there too.
-- **The Go live tab** knows your PC: which game runs, your microphones, and the games Steam and Epic installed.
+- **The Go live tab** knows your PC: which game runs, your microphones, and the games Steam and Epic installed. While the app is open
+  you find it on the website in any other browser too, so you can go live and stop from your phone.
 - **Press Go live and you're in your game**: it gets the focus, and the app makes way: it goes to your other screen, if you have one.
 - **On the stream**: the game's window, the game's sound and your microphone. Nothing else on your PC shows or can be
   heard. (A game's own voice chat is part of its sound. For Minecraft's, the app warns you.)
@@ -32,6 +35,7 @@ Everything is in `%LOCALAPPDATA%\Highlr`; to remove the app, delete that folder 
 |---|---|
 | `obs-<version>` | OBS Studio, downloaded the first time from its makers' own release and checked against the hash in the app. It starts when you go live and closes when you stop, with settings of its own: an OBS you installed yourself isn't touched. Close yours while you stream with Highlr, because only one can capture the game. |
 | `browser` | The website's cookies: they keep you logged in. |
+| `Highlr.dll`, `Highlr.dll.sig` | The app's newest code, and its signature. Each time you open the app it gets them from this repository's latest release, and runs that code if it's newer than its own and signed with Highlr's key. |
 | `settings.json` | The microphone you used last, how much louder it goes, whether the stream goes along to another game, and whether Discord is heard on it. |
 
 If the app closes or crashes, its OBS closes too, so a stream never goes on without a way to stop it.
@@ -47,6 +51,7 @@ Highlr.exe --site https://example.com      # another server than highlr.com
 
 | | |
 |---|---|
+| `Program`, `Newest` | the start: the newest release's code, in the place of the one in Highlr.exe |
 | `MainWindow` | the window: the site in [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/), and the messages to and from its page |
 | `Site` | which addresses are the site's, what a page may ask for, what it's told |
 | `WayBack` | where the browser comes back to from a platform's login: a port of this PC, which nothing else can reach |
@@ -58,7 +63,8 @@ Highlr.exe --site https://example.com      # another server than highlr.com
 
 ### The page and the app
 
-Only pages of the site itself are heard. The app sends the page this each second (`window.chrome.webview`):
+Only pages of the site itself are heard. The app sends the page this each second (`window.chrome.webview`), and the site's server gets it from
+there, for the Go live tab in another browser:
 
 ```json
 {"type": "state",
@@ -90,6 +96,21 @@ stream key in `X-Highlr-Key`.
 A platform's login goes to the player's browser. The app adds `app=<port>` to the site's `/oauth/<platform>`, follows it to the platform's
 address, and opens that in the browser. After the login the site sends the browser to `http://127.0.0.1:<port>/?connected=<word>`, and
 the app takes the login at `/connect/finish?state=<word>` with its own login. So it's always for the app's account.
+
+### A release
+
+A tag `v<version>`, the one in `Highlr.csproj`, makes a release with `Highlr.exe` in it. Every Highlr.exe out there runs the newest release's
+`Highlr.dll`, once that and its signature are added, from the PC that has the key:
+
+```
+dotnet publish src/Highlr -o artifacts
+cp src/Highlr/bin/Release/net10.0-windows/win-x64/Highlr.dll artifacts
+openssl dgst -sha256 -sign release.pem -out artifacts/Highlr.dll.sig artifacts/Highlr.dll
+gh release upload v<version> artifacts/Highlr.dll artifacts/Highlr.dll.sig
+```
+
+The public half of the key and the release's address are in `Releases.Current`: a fork needs its own. Highlr.exe itself only has to be
+downloaded again for a newer .NET or another library: a release made for a newer .NET is left alone by an older Highlr.exe.
 
 ### A new OBS
 

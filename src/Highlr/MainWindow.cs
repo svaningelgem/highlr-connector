@@ -16,16 +16,15 @@ namespace Highlr;
 internal sealed class MainWindow : Form
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
-    private static readonly string Home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Highlr");
     private static readonly HttpClient Http = new() { DefaultRequestHeaders = { { "User-Agent", "highlr-connector" } } };
 
     private readonly Site site;
     private readonly System.Windows.Forms.Timer second = new() { Interval = 1000 };
-    private readonly ObsFolder obs = new(Home, ObsBuild.Current);
+    private readonly ObsFolder obs = new(Program.Home, ObsBuild.Current);
     private readonly Streamer streamer;
     private readonly WayBack wayBack = new();
     private WebView2 browser = new();
-    private Settings settings = Settings.Load(Home);
+    private Settings settings = Settings.Load(Program.Home);
     private List<Game> games = Library.Here.Games();
     private double percent;
     private string obsError = "", connecting = "";
@@ -91,9 +90,9 @@ internal sealed class MainWindow : Form
         browser.Dispose();
         browser = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = BackColor };
         Controls.Add(browser);
-        await browser.EnsureCoreWebView2Async(await CoreWebView2Environment.CreateAsync(userDataFolder: Path.Combine(Home, "browser")));
+        await browser.EnsureCoreWebView2Async(await CoreWebView2Environment.CreateAsync(userDataFolder: Path.Combine(Program.Home, "browser")));
         var core = browser.CoreWebView2;
-        core.Settings.UserAgent += $" HighlrApp/{Application.ProductVersion.Split('+')[0]}";
+        core.Settings.UserAgent += $" HighlrApp/{typeof(MainWindow).Assembly.GetName().Version!.ToString(3)}";
         core.Settings.AreDevToolsEnabled = Debugger.IsAttached;
         core.Settings.IsStatusBarEnabled = false;
         core.NavigationStarting += (_, going) =>
@@ -341,5 +340,5 @@ internal sealed class MainWindow : Form
         }
     }
 
-    private void Keep(Settings changed) => (settings = changed).Save(Home);
+    private void Keep(Settings changed) => (settings = changed).Save(Program.Home);
 }
