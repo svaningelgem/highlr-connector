@@ -11,7 +11,10 @@ There's nothing to install or set up. The app is one file, and it brings its own
 - **The Go live tab** knows your PC: which game runs, your microphones, and the games Steam and Epic installed.
 - **Press Go live and you're in your game**: it gets the focus, and the app makes way: it goes to your other screen, if you have one.
 - **On the stream**: the game's window, the game's sound and your microphone. Nothing else on your PC shows or can be
-  heard, Discord included. (A game's own voice chat is part of its sound. For Minecraft's, the app warns you.)
+  heard. (A game's own voice chat is part of its sound. For Minecraft's, the app warns you.)
+- **Discord only if you want it**: tick the box on the Go live tab, before or during a stream, and everyone in your voice chat can be
+  heard on it. It has to be Discord's own app, not a browser, with its window opened once: Windows gives no sound of a program that only
+  sits next to the clock.
 - **Go over to another game while you're live**, with a button on the Go live tab. Your lives get its title and thumbnail, Twitch its
   category. Tick the box there and the stream goes along by itself, once another game is full screen in front for 5
   seconds. Your browser and your desktop never get on the stream that way, and Minecraft waits for your click while its voice chat is on.
@@ -29,7 +32,7 @@ Everything is in `%LOCALAPPDATA%\Highlr`; to remove the app, delete that folder 
 |---|---|
 | `obs-<version>` | OBS Studio, downloaded the first time from its makers' own release and checked against the hash in the app. It starts when you go live and closes when you stop, with settings of its own: an OBS you installed yourself isn't touched. Close yours while you stream with Highlr, because only one can capture the game. |
 | `browser` | The website's cookies: they keep you logged in. |
-| `settings.json` | The microphone you used last, how much louder it goes, and whether the stream goes along to another game. |
+| `settings.json` | The microphone you used last, how much louder it goes, whether the stream goes along to another game, and whether Discord is heard on it. |
 
 If the app closes or crashes, its OBS closes too, so a stream never goes on without a way to stop it.
 
@@ -62,11 +65,12 @@ Only pages of the site itself are heard. The app sends the page this each second
  "obs": {"ready": false, "percent": 43.4, "error": ""},
  "games": [{"name": "Minecraft", "running": true, "known": true}], "front": "Minecraft",
  "mics": [{"name": "Windows' default microphone", "id": "default"}],
- "mic": "default", "gain": 0, "follow": false, "voices": false, "error": "",
+ "mic": "default", "gain": 0, "follow": false, "discord": "off", "voices": false, "error": "",
  "live": {"game": "Minecraft", "seconds": 12.5, "kbps": 12021, "dropped": 0, "frames": 750, "reconnecting": false, "closing": null}}
 ```
 
-`front` is the running game whose window is the nearest to the front. `live` is null while there's no stream, and all zero while one
+`front` is the running game whose window is the nearest to the front. `discord` is `off`, `on`, or `missing`: wanted, but there's no window
+of it to hear it by. `live` is null while there's no stream, and all zero while one
 starts; its `closing` has the seconds before it stops, once its game was closed. The page sends:
 
 | Message | |
@@ -75,6 +79,7 @@ starts; its `closing` has the seconds before it stops, once its game was closed.
 | `{"type": "live", "server", "key", "game", "mic", "gain"}` | stream that game. The server has to be `rtmps://` on the site's own host, the key 32 hexadecimal digits |
 | `{"type": "game", "game"}` | the stream that's on goes over to that game |
 | `{"type": "follow", "follow"}` | whether it does so by itself when another game is played |
+| `{"type": "discord", "discord"}` | whether Discord is heard on the stream, also on the one that's on |
 | `{"type": "gain", "gain"}` | the microphone louder by so many dB |
 | `{"type": "keep"}` | go on without the game that was closed |
 | `{"type": "stop"}` | stop the stream |

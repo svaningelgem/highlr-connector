@@ -110,11 +110,17 @@ public sealed partial class Library(string? steam, string epic)
     private static partial Regex Tool();
 }
 
-/// <summary>Minecraft's voice chat (the mod Simple Voice Chat): the others' voices play in the game's own sound, so they'd be on the stream.</summary>
+/// <summary>
+/// Where the player talks with others: Minecraft's voice chat (the mod Simple Voice Chat), whose voices play in the game's own sound, so they'd be on the
+/// stream; and Discord, which is only when the player wants that.
+/// </summary>
 public static class VoiceChat
 {
+    /// <summary>Whether a window is Discord's, its test versions' too.</summary>
+    public static bool IsDiscord(Window window) => window.Exe.ToLowerInvariant() is "discord.exe" or "discordptb.exe" or "discordcanary.exe";
+
     /// <summary>
-    /// Whether it's on where Minecraft was last played (its own launcher's folder or a Prism instance): unless its settings
+    /// Whether Minecraft's is on where that was last played (its own launcher's folder or a Prism instance): unless its settings
     /// say disabled. On too while the game writes what's read here.
     /// </summary>
     public static bool On(string roaming)

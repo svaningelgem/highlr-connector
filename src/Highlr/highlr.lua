@@ -58,6 +58,25 @@ local orders = {
     change("Game", nil, obs.obs_data_set_string, "window", window)
     change("Game sound", nil, obs.obs_data_set_string, "window", window)
   end,
+  -- it's only there while it's wanted: what isn't in the scene can't be heard
+  discord = function(window)
+    local shown = obs.obs_frontend_get_current_scene()
+    local scene = obs.obs_scene_from_source(shown)
+    local there = obs.obs_scene_find_source(scene, "Discord")
+    if there ~= nil then
+      obs.obs_sceneitem_remove(there)
+    end
+    if window ~= "" then
+      local settings = obs.obs_data_create()
+      obs.obs_data_set_string(settings, "window", window)
+      obs.obs_data_set_int(settings, "priority", 2) -- by its program
+      local source = obs.obs_source_create("wasapi_process_output_capture", "Discord", settings, nil)
+      obs.obs_scene_add(scene, source)
+      obs.obs_source_release(source)
+      obs.obs_data_release(settings)
+    end
+    obs.obs_source_release(shown)
+  end,
 }
 
 -- on or not, connecting again or not, bytes sent, frames lost, frames in all

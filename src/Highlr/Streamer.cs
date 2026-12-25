@@ -25,6 +25,12 @@ public sealed class Streamer(ObsFolder obs, Func<bool, List<Window>> windows)
     /// <summary>The game a window in front shows someone playing, where the stream goes over to it by itself: none unless this says so.</summary>
     public Func<Window, Game?> Follows { get; init; } = _ => null;
 
+    /// <summary>Whether Discord is to be heard on the stream too: changed at any time.</summary>
+    public bool Discord { get; set; }
+
+    /// <summary>Whether it is, on the stream that's on.</summary>
+    public bool HearsDiscord { get; private set; }
+
     /// <summary>It went over to another game.</summary>
     public event Action<Cast>? Switched;
 
@@ -188,6 +194,13 @@ public sealed class Streamer(ObsFolder obs, Func<bool, List<Window>> windows)
                     await link.CursorAsync(cast.Game.Cursor);
                     await link.CaptureAsync(window);
                 }
+
+                var talk = Discord ? open.Find(VoiceChat.IsDiscord) : null;
+                if (Discord ? talk is not null && !HearsDiscord : HearsDiscord)
+                {
+                    await link.DiscordAsync(talk);
+                    HearsDiscord = Discord;
+                }
             }
 
             Error = stopping ? closed : now is null ? "OBS closed by itself." : "The stream was cut off: check your internet connection, then go live again.";
@@ -219,6 +232,6 @@ public sealed class Streamer(ObsFolder obs, Func<bool, List<Window>> windows)
         link?.Dispose();
         process?.Kill(true);
         process?.Dispose();
-        (link, process) = (null, null);
+        (link, process, HearsDiscord) = (null, null, false);
     }
 }

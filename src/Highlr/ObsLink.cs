@@ -58,10 +58,15 @@ public sealed class ObsLink : IDisposable
     public Task CursorAsync(bool shown) => SayAsync($"cursor {(shown ? 1 : 0)}");
 
     /// <summary>Has it capture another window, and its sound.</summary>
-    public Task CaptureAsync(Window window) => SayAsync($"window {window.ForObs.ReplaceLineEndings(" ")}");
+    public Task CaptureAsync(Window window) => SayAsync($"window {Line(window)}");
+
+    /// <summary>Has Discord's sound on the stream too, by its window; without one, not any more.</summary>
+    public Task DiscordAsync(Window? window) => SayAsync($"discord {(window is null ? "" : Line(window))}");
 
     /// <inheritdoc/>
     public void Dispose() => pipe.Dispose();
+
+    private static string Line(Window window) => window.ForObs.ReplaceLineEndings(" ");
 
     private async Task SayAsync(string line) => await pipe.WriteAsync(Encoding.UTF8.GetBytes(line + "\n"));
 }

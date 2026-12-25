@@ -35,7 +35,7 @@ internal sealed class MainWindow : Form
     public MainWindow(Site site)
     {
         this.site = site;
-        streamer = new Streamer(obs, Desktop.Windows) { Follows = Follows };
+        streamer = new Streamer(obs, Desktop.Windows) { Follows = Follows, Discord = settings.Discord };
         streamer.Switched += async cast => await TellAsync(cast);
         streamer.GameClosed += () =>
         {
@@ -287,7 +287,8 @@ internal sealed class MainWindow : Form
                     new ObsState(obs.Ready, percent, obsError),
                     [.. games.Select(game => new GameState(game.Name, game.In(windows) is not null, Library.Known.Contains(game)))],
                     (from window in windows from game in games where game.Owns(window) select game.Name).FirstOrDefault(""),
-                    Hardware.Microphones(), settings.Microphone, settings.Gain, settings.FollowGame, Voices, streamer.Now, streamer.Error);
+                    Hardware.Microphones(), settings.Microphone, settings.Gain, settings.FollowGame,
+                    !settings.Discord ? "off" : streamer.HearsDiscord || windows.Exists(VoiceChat.IsDiscord) ? "on" : "missing", Voices, streamer.Now, streamer.Error);
             });
             browser.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(state, Json));
         }
@@ -322,6 +323,10 @@ internal sealed class MainWindow : Form
                 break;
             case "follow":
                 Keep(settings with { FollowGame = said.Follow });
+                break;
+            case "discord":
+                Keep(settings with { Discord = said.Discord });
+                streamer.Discord = said.Discord;
                 break;
             case "gain":
                 Keep(settings with { Gain = said.Louder });

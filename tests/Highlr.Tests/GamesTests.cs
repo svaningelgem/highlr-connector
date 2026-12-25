@@ -145,6 +145,14 @@ public sealed class GamesTests : IDisposable
         Assert.Equal(on, VoiceChat.On(scratch.Folder));
     }
 
+    [Theory]
+    [InlineData(@"C:\Users\me\AppData\Local\Discord\app-1.0.9200\Discord.exe", true)]
+    [InlineData(@"C:\Users\me\AppData\Local\DiscordCanary\app-1.0.500\DiscordCanary.exe", true)]
+    [InlineData(@"C:\Discord\Update.exe", false)]
+    [InlineData(@"C:\Program Files\Mozilla Firefox\firefox.exe", false)]
+    public void DiscordIsKnownByItsProgram(string program, bool discord) =>
+        Assert.Equal(discord, VoiceChat.IsDiscord(new Window(1, 2, program, "Chrome_WidgetWin_1", "Discord", 0)));
+
     [Fact]
     public void VoiceChatIsOnWhileItsSettingsAreWritten()
     {

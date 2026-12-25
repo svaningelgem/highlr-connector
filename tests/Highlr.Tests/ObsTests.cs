@@ -126,6 +126,22 @@ public sealed class ObsTests : IDisposable
     }
 
     [Fact]
+    public async Task DiscordIsHeardOrNot()
+    {
+        using var link = new ObsLink();
+        var first = link.NextAsync();
+        await using var obs = new NamedPipeClientStream(".", link.Name, PipeDirection.InOut, PipeOptions.Asynchronous);
+        await obs.ConnectAsync(TestContext.Current.CancellationToken);
+        await obs.WriteAsync("1 0 0 0 0\n"u8.ToArray(), TestContext.Current.CancellationToken);
+        await first;
+        await link.DiscordAsync(new Window(1, 2, @"C:\Discord\Discord.exe", "Chrome_WidgetWin_1", "#general | Friends", 0));
+        await link.DiscordAsync(null);
+        using var hears = new StreamReader(obs);
+        Assert.Equal("discord #22general | Friends:Chrome_WidgetWin_1:Discord.exe", await hears.ReadLineAsync(TestContext.Current.CancellationToken));
+        Assert.Equal("discord ", await hears.ReadLineAsync(TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
     public async Task ASecondObsIsNotStarted()
     {
         var streamer = new Streamer(new ObsFolder(scratch.Folder, ObsBuild.Current), _ => [new Window(1, 2, @"C:\Program Files\obs-studio\bin\64bit\obs64.exe", "Qt", "OBS", 0)]);

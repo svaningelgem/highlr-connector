@@ -70,6 +70,16 @@ public sealed class SiteTests : IDisposable
     }
 
     [Fact]
+    public void DiscordIsOnlyHeardWhenToldTo()
+    {
+        scratch.Write("home/settings.json", """{"Microphone": "{mic}", "Gain": 6, "FollowGame": true}""");
+        Assert.False(Settings.Load(scratch.At("home")).Discord);
+        new Settings(Discord: true).Save(scratch.At("home"));
+        Assert.True(Settings.Load(scratch.At("home")).Discord);
+        Assert.False(new Streamer(new ObsFolder(scratch.Folder, ObsBuild.Current), _ => []).Discord);
+    }
+
+    [Fact]
     public void WhatWasUsedLastIsRemembered()
     {
         Assert.Equal(new Settings(), Settings.Load(scratch.At("home")));
