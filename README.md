@@ -22,7 +22,7 @@ know it yet, so it may warn you the first time: choose More info, Run anyway.
   category. Tick the box there and the stream goes along by itself, once another game is full screen in front for 5
   seconds. Your browser and your desktop never get on the stream that way, and Minecraft waits for your click while its voice chat is on.
 - **Change your mind while you're live**: the title, the microphone and how loud it is, how loud the game is, the picture's quality, or mute
-  yourself. The stream goes on meanwhile, without a break.
+  yourself. The stream goes on meanwhile, without a break. A voice that gets too loud is held back before it distorts.
 - **Close the game and the stream stops**, two minutes later: the app shows itself with the time left. A game that crashed can come
   back in the meantime, or you keep the stream on with a button.
 - **The video** is made by your graphics card (NVIDIA, AMD or Intel): 1080p at 60 frames per second, 12 Mbit/s, or

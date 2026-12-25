@@ -108,7 +108,9 @@ public static class ObsSettings
                 ["window"] = window, ["priority"] = ByProgram, ["capture_mode"] = "window", ["capture_cursor"] = cast.Game.Cursor, ["capture_overlays"] = false,
             }),
             Source(3, "wasapi_process_output_capture", sound, new() { ["window"] = window, ["priority"] = ByProgram }, Gain(5, -cast.Quieter)),
-            Source(4, "wasapi_input_capture", microphone, new() { ["device_id"] = cast.Microphone.Id }, Gain(6, cast.Gain)),
+            Source(
+                4, "wasapi_input_capture", microphone, new() { ["device_id"] = cast.Microphone.Id },
+                Gain(6, cast.Gain), Source(7, "limiter_filter", "Limiter", new())), // a voice that's too loud is held back, not cut off
         ];
         object Gain(int number, double db) => Source(number, "gain_filter", gain, new() { ["db"] = db });
         var items = new[] { (2, picture), (3, sound), (4, microphone) }.Select(part => new

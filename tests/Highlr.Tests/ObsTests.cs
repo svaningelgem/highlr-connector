@@ -82,8 +82,17 @@ public sealed class ObsTests : IDisposable
         ObsSettings.Write(scratch.Folder, Cast with { Quieter = 12.5, Quality = 8000 }, Encoder.For([]).Single(), "a-pipe");
         JsonElement Read(string path) => JsonDocument.Parse(File.ReadAllText(Path.Combine(scratch.At("config/obs-studio/basic"), path))).RootElement;
         Assert.Equal(8000, Read(@"profiles\Highlr\streamEncoder.json").GetProperty("bitrate").GetInt32());
-        var sound = Read(@"scenes\Highlr.json").GetProperty("sources").EnumerateArray().Single(source => source.GetProperty("name").GetString() == "Game sound");
-        Assert.Equal(-12.5, sound.GetProperty("filters")[0].GetProperty("settings").GetProperty("db").GetDouble());
+        var sources = Read(@"scenes\Highlr.json").GetProperty("sources").EnumerateArray().ToDictionary(source => source.GetProperty("name").GetString()!);
+        Assert.Equal(-12.5, sources["Game sound"].GetProperty("filters")[0].GetProperty("settings").GetProperty("db").GetDouble());
+    }
+
+    [Fact]
+    public void AVoiceThatIsTooLoudIsHeldBackAfterItsGain()
+    {
+        ObsSettings.Write(scratch.Folder, Cast, Encoder.For([]).Single(), "a-pipe");
+        var scene = JsonDocument.Parse(File.ReadAllText(scratch.At("config/obs-studio/basic/scenes/Highlr.json"))).RootElement;
+        var microphone = scene.GetProperty("sources").EnumerateArray().Single(source => source.GetProperty("name").GetString() == "Mic");
+        Assert.Equal(["gain_filter", "limiter_filter"], microphone.GetProperty("filters").EnumerateArray().Select(filter => filter.GetProperty("id").GetString()));
     }
 
     [Fact]
