@@ -24,6 +24,7 @@ internal static partial class Desktop
     private const uint CloseMessage = 0x0010;
     private const int Style = -16;
     private const int TitleBar = 0x00C00000;
+    private const int Restored = 9;
 
     /// <summary>The windows on the desktop, front to back; with <paramref name="hidden"/> those that don't show too (OBS in the tray).</summary>
     public static unsafe List<Window> Windows(bool hidden = false)
@@ -58,6 +59,25 @@ internal static partial class Desktop
 
     /// <summary>Asks a window to close, as its own X does.</summary>
     public static void Close(Window window) => PostMessageW(window.Handle, CloseMessage, 0, 0);
+
+    /// <summary>Gives a window the focus, opened again if it was minimized. Windows allows that only while this app has it.</summary>
+    public static void Focus(Window window)
+    {
+        if (IsIconic(window.Handle))
+        {
+            ShowWindowAsync(window.Handle, Restored);
+        }
+
+        SetForegroundWindow(window.Handle);
+    }
+
+    /// <summary>Where a window goes on another screen: as far from the corner as on the one it was on, no bigger than fits there.</summary>
+    public static Rectangle Moved(Rectangle window, Rectangle from, Rectangle to)
+    {
+        var (width, height) = (Math.Min(window.Width, to.Width), Math.Min(window.Height, to.Height));
+        return new Rectangle(
+            Math.Clamp(to.X + window.X - from.X, to.X, to.Right - width), Math.Clamp(to.Y + window.Y - from.Y, to.Y, to.Bottom - height), width, height);
+    }
 
     /// <summary>A program's path, a protected game's too; "" when Windows won't say.</summary>
     private static unsafe string ProgramOf(uint process)
@@ -108,6 +128,18 @@ internal static partial class Desktop
 
     [LibraryImport("user32.dll")]
     private static partial nint GetForegroundWindow();
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetForegroundWindow(nint window);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool IsIconic(nint window);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool ShowWindowAsync(nint window, int how);
 
     [LibraryImport("user32.dll")]
     private static partial int GetWindowLongW(nint window, int what);

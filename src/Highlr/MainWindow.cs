@@ -173,6 +173,51 @@ internal sealed class MainWindow : Form
         TopMost = false;
     }
 
+    /// <summary>Makes way for the game of a stream that just started: this window to another screen, if there is one, the focus to the game.</summary>
+    private async Task MakeWayAsync(Game game)
+    {
+        if (streamer.Now is null)
+        {
+            return;
+        }
+
+        var window = game.In(Desktop.Windows());
+        if (window is null)
+        {
+            GoFrom(Screen.PrimaryScreen!); // where a game that's still starting opens, as a rule
+        }
+
+        while (window is null)
+        {
+            await Task.Delay(second.Interval);
+            if (streamer.Now?.Game != game.Name)
+            {
+                return;
+            }
+
+            window = game.In(Desktop.Windows());
+        }
+
+        GoFrom(Screen.FromHandle(window.Handle));
+        Desktop.Focus(window);
+    }
+
+    /// <summary>Leaves a screen for another one, if there is one and this window was there.</summary>
+    private void GoFrom(Screen screen)
+    {
+        if (WindowState == FormWindowState.Minimized || !Screen.FromControl(this).Equals(screen)
+            || Screen.AllScreens.FirstOrDefault(other => !other.Equals(screen)) is not { } other)
+        {
+            return;
+        }
+
+        var was = WindowState;
+        WindowState = FormWindowState.Normal;
+        Bounds = Desktop.Moved(Bounds, screen.WorkingArea, other.WorkingArea);
+        Bounds = Desktop.Moved(Bounds, other.WorkingArea, other.WorkingArea); // once more: Windows may have scaled it for that screen
+        WindowState = was;
+    }
+
     /// <summary>Back from the browser, a month paid there: the page shows it.</summary>
     private void Back()
     {
@@ -262,7 +307,12 @@ internal sealed class MainWindow : Form
                 break;
             case "live" when obs.Ready && said.For(site, games, Hardware.Microphones()) is { } cast:
                 Keep(settings with { Microphone = cast.Microphone.Id, Gain = cast.Gain });
-                await streamer.StartAsync(cast, Hardware.GraphicsCards());
+                await Task.WhenAll(streamer.StartAsync(cast, Hardware.GraphicsCards()), MakeWayAsync(cast.Game));
+                if (streamer.Error.Length > 0)
+                {
+                    ComeUp(); // the game is in front by now, and the page says what went wrong
+                }
+
                 break;
             case "live":
                 streamer.Error = "Highlr can't stream that. Close it, open it again, and pick a game once more.";

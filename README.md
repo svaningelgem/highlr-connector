@@ -9,6 +9,7 @@ There's nothing to install or set up. The app is one file, and it brings its own
   your chat. Only a platform's own login page opens in your browser, because Google allows no other way; then you're back in the
   app. A payment opens there too.
 - **The Go live tab** knows your PC: which game runs, your microphones, and the games Steam and Epic installed.
+- **Press Go live and you're in your game**: it gets the focus, and the app makes way: it goes to your other screen, if you have one.
 - **On the stream**: the game's window, the game's sound and your microphone. Nothing else on your PC shows or can be
   heard, Discord included. (A game's own voice chat is part of its sound. For Minecraft's, the app warns you.)
 - **Go over to another game while you're live**, with a button on the Go live tab. Your lives get its title and thumbnail, Twitch its
