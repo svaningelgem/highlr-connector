@@ -1,0 +1,38 @@
+name: Highlr.exe
+
+# What people download: .NET, and what starts the newest release's code. It's in the branch "download", alone and without a past, because each is
+# 50 MB. Made again when a part of its own changes, or by hand for a newer .NET.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/exe.yml
+      - Directory.Build.*
+      - src/Highlr/Highlr.csproj
+      - src/Highlr/Newest.cs
+      - src/Highlr/Program.cs
+      - src/Highlr/highlr.ico
+
+permissions:
+  contents: write
+
+jobs:
+  exe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet test -c Release
+      - run: dotnet publish src/Highlr -o artifacts
+      - working-directory: artifacts
+        shell: bash
+        run: |
+          git init -q -b download
+          git add Highlr.exe
+          git -c user.name="$GITHUB_ACTOR" -c user.email="$GITHUB_ACTOR@users.noreply.github.com" commit -qm "Highlr.exe of ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" download
+        env:
+          TOKEN: ${{ github.token }}

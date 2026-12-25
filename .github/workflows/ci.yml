@@ -20,14 +20,13 @@ jobs:
       - run: dotnet build -c Release
       - run: dotnet test -c Release --no-build
       - run: dotnet format --no-restore --verify-no-changes
-      - run: dotnet publish src/Highlr -o artifacts
-      - run: cp src/Highlr/bin/Release/net10.0-windows/win-x64/Highlr.dll artifacts
-      - uses: actions/upload-artifact@v7
+      - if: github.ref_type == 'tag'
+        run: dotnet publish src/Highlr -p:Version=$($env:GITHUB_REF_NAME.TrimStart('v'))
+      - if: github.ref_type == 'tag'
+        uses: actions/upload-artifact@v7
         with:
           name: Highlr
-          path: |
-            artifacts/Highlr.exe
-            artifacts/Highlr.dll
+          path: src/Highlr/bin/Release/net10.0-windows/win-x64/Highlr.dll
 
   release:
     if: github.ref_type == 'tag'
@@ -42,7 +41,7 @@ jobs:
           name: Highlr
       - run: |
           openssl dgst -sha256 -sign <(echo "$KEY") -out Highlr.dll.sig Highlr.dll
-          gh release create "$GITHUB_REF_NAME" Highlr.exe Highlr.dll Highlr.dll.sig --repo "$GITHUB_REPOSITORY" --generate-notes
+          gh release create "$GITHUB_REF_NAME" Highlr.dll Highlr.dll.sig --repo "$GITHUB_REPOSITORY" --generate-notes
         env:
           KEY: ${{ secrets.RELEASE_KEY }}
           GH_TOKEN: ${{ github.token }}

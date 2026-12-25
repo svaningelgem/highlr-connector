@@ -1,11 +1,12 @@
 # Highlr for Windows
 
+## [⬇ Download Highlr.exe](https://github.com/svaningelgem/highlr-connector/raw/download/Highlr.exe)
+
 Stream your game to your [Highlr](https://highlr.com) account. Open the app, log in, pick the game, press **Go live**.
 Highlr sends the stream on to YouTube and Twitch, and makes clips of your Fortnite games.
 
-**[Download Highlr.exe](https://github.com/svaningelgem/highlr-connector/releases/latest/download/Highlr.exe)** and start it: there's nothing to
-install or set up. It's one file, it brings its own [OBS Studio](https://obsproject.com), and it keeps itself up to date. Windows doesn't
-know it yet, so it may warn you the first time: choose More info, Run anyway.
+Highlr.exe is one file: start it, there's nothing to install or set up. It brings its own [OBS Studio](https://obsproject.com), and it keeps
+itself up to date, so you download it once. Windows doesn't know it yet, so it may warn you the first time: choose More info, Run anyway.
 
 - **Your account is the website**, shown in the app's window: your platforms, the thumbnails of your lives, your clips and
   your chat. Only a platform's own login page opens in your browser, because Google allows no other way; then you're back in the
@@ -106,12 +107,13 @@ the app takes the login at `/connect/finish?state=<word>` with its own login. So
 
 ### A release
 
-A tag `v<version>`, the one in `Highlr.csproj`, makes a release: `Highlr.exe`, and its code `Highlr.dll`, which every Highlr.exe out there
-runs from then on, with its signature. The key for that is the secret `RELEASE_KEY` of the repository's environment `release`, which only a
-`v*` tag gets to.
+A tag `v<version>` makes a release: the app's code, `Highlr.dll`, which every Highlr.exe out there runs from then on, and its signature. The
+key for that is the secret `RELEASE_KEY` of the repository's environment `release`, which only a `v*` tag gets to. Its public half and the
+release's address are in `Releases.Current`: a fork needs its own.
 
-The public half of the key and the release's address are in `Releases.Current`: a fork needs its own. Highlr.exe itself only has to be
-downloaded again for a newer .NET or another library: a release made for a newer .NET is left alone by an older Highlr.exe.
+`Highlr.exe` isn't in a release. It's the only file of the branch `download`, and the workflow of that name makes it again when a part of its
+own changes: how it starts, its libraries, its icon. For a newer .NET, run that workflow by hand. An older Highlr.exe goes on
+with the newest release, until one is made for a newer .NET: then it has to be downloaded again.
 
 ### A new OBS
 
