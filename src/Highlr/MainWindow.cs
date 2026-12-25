@@ -29,6 +29,7 @@ internal sealed class MainWindow : Form
     private double percent;
     private string obsError = "", connecting = "";
     private bool looking, away;
+    private FormWindowState before;
 
     /// <summary>A window on that site.</summary>
     public MainWindow(Site site)
@@ -95,6 +96,7 @@ internal sealed class MainWindow : Form
         core.Settings.UserAgent += $" HighlrApp/{typeof(MainWindow).Assembly.GetName().Version!.ToString(3)}";
         core.Settings.AreDevToolsEnabled = Debugger.IsAttached;
         core.Settings.IsStatusBarEnabled = false;
+        core.ContainsFullScreenElementChanged += (_, _) => Fill(core.ContainsFullScreenElement);
         core.NavigationStarting += (_, going) =>
         {
             if (site.Shows(going.Uri) || going.Uri == connecting)
@@ -145,6 +147,22 @@ internal sealed class MainWindow : Form
         if (Uri.TryCreate(address, UriKind.Absolute, out var page) && page.Scheme is "https" or "http")
         {
             Process.Start(new ProcessStartInfo(address) { UseShellExecute = true });
+        }
+    }
+
+    /// <summary>A clip put full screen has the whole screen, not just this window, which is as it was once that's over.</summary>
+    private void Fill(bool screen)
+    {
+        if (screen)
+        {
+            (before, WindowState) = (WindowState, FormWindowState.Normal); // maximized already, it would leave the taskbar in sight
+            FormBorderStyle = FormBorderStyle.None;
+            WindowState = FormWindowState.Maximized;
+        }
+        else
+        {
+            FormBorderStyle = FormBorderStyle.Sizable;
+            WindowState = before;
         }
     }
 
