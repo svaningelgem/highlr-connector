@@ -286,7 +286,7 @@ internal sealed class MainWindow : Form
                     new ObsState(obs.Ready, percent, obsError),
                     [.. games.Select(game => new GameState(game.Name, game.In(windows) is not null, Library.Known.Contains(game)))],
                     (from window in windows from game in games where game.Owns(window) select game.Name).FirstOrDefault(""),
-                    Hardware.Microphones(), settings.Microphone, settings.Gain, settings.FollowGame,
+                    Hardware.Microphones(), settings.Microphone, settings.Gain, streamer.Muted, settings.Quieter, settings.Quality, settings.FollowGame,
                     !settings.Discord ? "off" : streamer.HearsDiscord || windows.Exists(VoiceChat.IsDiscord) ? "on" : "missing", Voices, streamer.Now, streamer.Error);
             });
             browser.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(state, Json));
@@ -307,6 +307,7 @@ internal sealed class MainWindow : Form
                 break;
             case "live" when obs.Ready && said.For(site, games, Hardware.Microphones()) is { } cast:
                 Keep(settings with { Microphone = cast.Microphone.Id, Gain = cast.Gain });
+                cast = cast with { Quieter = settings.Quieter, Quality = settings.Quality };
                 await Task.WhenAll(streamer.StartAsync(cast, Hardware.GraphicsCards()), MakeWayAsync(cast.Game));
                 if (streamer.Error.Length > 0)
                 {
@@ -327,9 +328,24 @@ internal sealed class MainWindow : Form
                 Keep(settings with { Discord = said.Discord });
                 streamer.Discord = said.Discord;
                 break;
+            case "mic" when Hardware.Microphones().Find(microphone => microphone.Id == said.Mic) is { } microphone:
+                Keep(settings with { Microphone = microphone.Id });
+                streamer.Change(cast => cast with { Microphone = microphone });
+                break;
             case "gain":
                 Keep(settings with { Gain = said.Louder });
-                await streamer.LouderAsync(said.Louder);
+                streamer.Change(cast => cast with { Gain = said.Louder });
+                break;
+            case "muted":
+                streamer.Change(cast => cast with { Muted = said.Muted });
+                break;
+            case "quieter":
+                Keep(settings with { Quieter = said.Softer });
+                streamer.Change(cast => cast with { Quieter = said.Softer });
+                break;
+            case "quality":
+                Keep(settings with { Quality = said.Kbps });
+                streamer.Change(cast => cast with { Quality = said.Kbps });
                 break;
             case "keep":
                 streamer.KeepOn();

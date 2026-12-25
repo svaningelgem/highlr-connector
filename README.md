@@ -21,9 +21,12 @@ know it yet, so it may warn you the first time: choose More info, Run anyway.
 - **Go over to another game while you're live**, with a button on the Go live tab. Your lives get its title and thumbnail, Twitch its
   category. Tick the box there and the stream goes along by itself, once another game is full screen in front for 5
   seconds. Your browser and your desktop never get on the stream that way, and Minecraft waits for your click while its voice chat is on.
+- **Change your mind while you're live**: the title, the microphone and how loud it is, how loud the game is, the picture's quality, or mute
+  yourself. The stream goes on meanwhile, without a break.
 - **Close the game and the stream stops**, two minutes later: the app shows itself with the time left. A game that crashed can come
   back in the meantime, or you keep the stream on with a button.
-- **The video** is made by your graphics card (NVIDIA, AMD or Intel): 1080p at 60 frames per second, 12 Mbit/s.
+- **The video** is made by your graphics card (NVIDIA, AMD or Intel): 1080p at 60 frames per second, 12 Mbit/s, or
+  less if your connection can't take that.
 
 It needs Windows 10 (version 2004) or 11, 64-bit, and about 600 MB of disk space.
 
@@ -36,7 +39,7 @@ Everything is in `%LOCALAPPDATA%\Highlr`; to remove the app, delete that folder 
 | `obs-<version>` | OBS Studio, downloaded the first time from its makers' own release and checked against the hash in the app. It starts when you go live and closes when you stop, with settings of its own: an OBS you installed yourself isn't touched. Close yours while you stream with Highlr, because only one can capture the game. |
 | `browser` | The website's cookies: they keep you logged in. |
 | `Highlr.dll`, `Highlr.dll.sig` | The app's newest code, and its signature. Each time you open the app it gets them from this repository's latest release, and runs that code if it's newer than its own and signed with Highlr's key. |
-| `settings.json` | The microphone you used last, how much louder it goes, whether the stream goes along to another game, and whether Discord is heard on it. |
+| `settings.json` | The microphone you used last and how much louder it goes, how much quieter the game does, the picture's quality, whether the stream goes along to another game, and whether Discord is heard on it. |
 
 If the app closes or crashes, its OBS closes too, so a stream never goes on without a way to stop it.
 
@@ -71,7 +74,7 @@ there, for the Go live tab in another browser:
  "obs": {"ready": false, "percent": 43.4, "error": ""},
  "games": [{"name": "Minecraft", "running": true, "known": true}], "front": "Minecraft",
  "mics": [{"name": "Windows' default microphone", "id": "default"}],
- "mic": "default", "gain": 0, "follow": false, "discord": "off", "voices": false, "error": "",
+ "mic": "default", "gain": 0, "muted": false, "quieter": 0, "quality": 12000, "follow": false, "discord": "off", "voices": false, "error": "",
  "live": {"game": "Minecraft", "seconds": 12.5, "kbps": 12021, "dropped": 0, "frames": 750, "reconnecting": false, "closing": null}}
 ```
 
@@ -86,11 +89,15 @@ starts; its `closing` has the seconds before it stops, once its game was closed.
 | `{"type": "game", "game"}` | the stream that's on goes over to that game |
 | `{"type": "follow", "follow"}` | whether it does so by itself when another game is played |
 | `{"type": "discord", "discord"}` | whether Discord is heard on the stream, also on the one that's on |
+| `{"type": "mic", "mic"}` | another microphone, by its id |
 | `{"type": "gain", "gain"}` | the microphone louder by so many dB |
+| `{"type": "muted", "muted"}` | whether the microphone is muted: each stream starts with it on |
+| `{"type": "quieter", "quieter"}` | the game quieter by so many dB |
+| `{"type": "quality", "quality"}` | the picture's quality, in kbit/s |
 | `{"type": "keep"}` | go on without the game that was closed |
 | `{"type": "stop"}` | stop the stream |
 
-When the stream goes over to another game, the app tells the site itself, whatever page is open: `POST /start` with `game=`, the
+All of these change the stream that's on, within a second. When it goes over to another game, the app tells the site itself, whatever page is open: `POST /start` with `game=`, the
 stream key in `X-Highlr-Key`.
 
 A platform's login goes to the player's browser. The app adds `app=<port>` to the site's `/oauth/<platform>`, follows it to the platform's

@@ -40,11 +40,22 @@ public sealed record Site(Uri Address)
     public bool Takes(string server) => Uri.TryCreate(server, UriKind.Absolute, out var there) && (there.Scheme, there.Host) == ("rtmps", Address.Host);
 }
 
-/// <summary>What a page says to the app: hello; live, with where to and what; another game; whether to follow the player to one, or to have Discord heard; the microphone's gain; go on without the game that was closed; stop.</summary>
-internal sealed partial record Said(string Type, string Server = "", string Key = "", string Game = "", string Mic = "", double Gain = 0, bool Follow = false, bool Discord = false)
+/// <summary>
+/// What a page says to the app: hello; live, with where to and what; another game; whether to follow the player to one, or to have Discord heard; another
+/// microphone, muted or not, its gain; the game quieter; the picture's quality; go on without the game that was closed; stop.
+/// </summary>
+internal sealed partial record Said(
+    string Type, string Server = "", string Key = "", string Game = "", string Mic = "", double Gain = 0, bool Follow = false, bool Discord = false,
+    bool Muted = false, double Quieter = 0, int Quality = Cast.Best)
 {
     /// <summary>The gain asked for, within reason (dB).</summary>
     public double Louder => Math.Clamp(Gain, 0, 20);
+
+    /// <summary>How much quieter the game is to be, within reason (dB).</summary>
+    public double Softer => Math.Clamp(Quieter, 0, 30);
+
+    /// <summary>The picture's quality asked for, within reason (kbit/s).</summary>
+    public int Kbps => Math.Clamp(Quality, 2500, 20000);
 
     /// <summary>The stream it asks for: one of this PC's games, to the site's own server; null when it's anything else.</summary>
     public Cast? For(Site site, IEnumerable<Game> games, IEnumerable<Microphone> microphones) =>
@@ -56,10 +67,13 @@ internal sealed partial record Said(string Type, string Server = "", string Key 
     private static partial Regex StreamKey();
 }
 
-/// <summary>What the page hears each second: OBS, the PC's games (and the one in front, or last there) and microphones, what was used last, whether Discord is heard (on, off, or missing: it shows no window), the stream, what went wrong.</summary>
+/// <summary>
+/// What the page hears each second: OBS, the PC's games (and the one in front, or last there) and microphones, how the sound and the picture are set,
+/// whether Discord is heard (on, off, or missing: it shows no window), the stream, what went wrong.
+/// </summary>
 internal sealed record State(
-    ObsState Obs, IReadOnlyList<GameState> Games, string Front, IReadOnlyList<Microphone> Mics, string Mic, double Gain, bool Follow, string Discord, bool Voices,
-    Live? Live, string Error)
+    ObsState Obs, IReadOnlyList<GameState> Games, string Front, IReadOnlyList<Microphone> Mics, string Mic, double Gain, bool Muted, double Quieter, int Quality,
+    bool Follow, string Discord, bool Voices, Live? Live, string Error)
 {
     /// <summary>What it is, for the page.</summary>
     public string Type => "state";

@@ -77,6 +77,16 @@ public sealed class ObsTests : IDisposable
     }
 
     [Fact]
+    public void AStreamBeginsTheWayTheLastOneWasSet()
+    {
+        ObsSettings.Write(scratch.Folder, Cast with { Quieter = 12.5, Quality = 8000 }, Encoder.For([]).Single(), "a-pipe");
+        JsonElement Read(string path) => JsonDocument.Parse(File.ReadAllText(Path.Combine(scratch.At("config/obs-studio/basic"), path))).RootElement;
+        Assert.Equal(8000, Read(@"profiles\Highlr\streamEncoder.json").GetProperty("bitrate").GetInt32());
+        var sound = Read(@"scenes\Highlr.json").GetProperty("sources").EnumerateArray().Single(source => source.GetProperty("name").GetString() == "Game sound");
+        Assert.Equal(-12.5, sound.GetProperty("filters")[0].GetProperty("settings").GetProperty("db").GetDouble());
+    }
+
+    [Fact]
     public async Task AnInstalledGameHasNoWindowToCaptureUntilItShows()
     {
         ObsSettings.Write(scratch.Folder, Cast with { Game = new Game("One", Folder: @"D:\One") }, Encoder.For([]).Single(), "a-pipe");
@@ -139,6 +149,27 @@ public sealed class ObsTests : IDisposable
         using var hears = new StreamReader(obs);
         Assert.Equal("discord #22general | Friends:Chrome_WidgetWin_1:Discord.exe", await hears.ReadLineAsync(TestContext.Current.CancellationToken));
         Assert.Equal("discord ", await hears.ReadLineAsync(TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task ObsHearsWhatIsSetAnotherWayDuringTheStream()
+    {
+        using var link = new ObsLink();
+        var first = link.NextAsync();
+        await using var obs = new NamedPipeClientStream(".", link.Name, PipeDirection.InOut, PipeOptions.Asynchronous);
+        await obs.ConnectAsync(TestContext.Current.CancellationToken);
+        await obs.WriteAsync("1 0 0 0 0\n"u8.ToArray(), TestContext.Current.CancellationToken);
+        await first;
+        var other = Cast with { Muted = true, Microphone = Microphone.Default, Gain = 2.5, Quieter = 12.5, Quality = 8000 };
+        await link.ChangeAsync(Cast, other);
+        await link.ChangeAsync(other, other with { Game = Library.Known[0] });
+        await link.ChangeAsync(other, other with { Muted = false });
+        await link.StopAsync();
+        using var hears = new StreamReader(obs);
+        foreach (var order in new[] { "muted 1", "mic default", "gain 2.5", "quieter 12.5", "quality 8000", "muted 0", "stop" })
+        {
+            Assert.Equal(order, await hears.ReadLineAsync(TestContext.Current.CancellationToken));
+        }
     }
 
     [Fact]

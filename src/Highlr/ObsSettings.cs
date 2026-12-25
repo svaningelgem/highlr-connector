@@ -2,14 +2,19 @@ using System.Text.Json;
 
 namespace Highlr;
 
-/// <summary>What to stream and where to: the server and stream key, the microphone and how much louder it goes (dB).</summary>
-public sealed record Cast(string Server, string Key, Game Game, Microphone Microphone, double Gain);
+/// <summary>
+/// What to stream and where to: the server and stream key, the microphone and how much louder it goes, how much quieter the game does (dB), the
+/// picture's quality (kbit/s). All but where it goes can change during the stream.
+/// </summary>
+public sealed record Cast(string Server, string Key, Game Game, Microphone Microphone, double Gain, double Quieter = 0, int Quality = Cast.Best, bool Muted = false)
+{
+    /// <summary>What YouTube asks for 1080p at 60.</summary>
+    public const int Best = 12000;
+}
 
 /// <summary>What makes the video, as OBS names it, and its settings.</summary>
 public sealed record Encoder(string Id, Dictionary<string, object> Settings)
 {
-    private const int Bitrate = 12000;
-
     /// <summary>The ones to try on a PC with these graphics cards: the best card's own, the processor last.</summary>
     public static IEnumerable<Encoder> For(IReadOnlyCollection<string> cards)
     {
@@ -35,7 +40,7 @@ public sealed record Encoder(string Id, Dictionary<string, object> Settings)
 
     // a keyframe every 2 s: YouTube and Twitch want them
     private static Encoder With(string id, params (string Name, object Value)[] more) =>
-        new(id, new(more.Select(setting => KeyValuePair.Create(setting.Name, setting.Value))) { ["bitrate"] = Bitrate, ["keyint_sec"] = 2, ["profile"] = "high" });
+        new(id, new(more.Select(setting => KeyValuePair.Create(setting.Name, setting.Value))) { ["keyint_sec"] = 2, ["profile"] = "high" });
 }
 
 /// <summary>
@@ -68,7 +73,7 @@ public static class ObsSettings
             },
             ["Audio"] = new() { ["SampleRate"] = "48000", ["ChannelSetup"] = "Stereo" },
         });
-        WriteJson(Path.Combine(profile, "streamEncoder.json"), encoder.Settings);
+        WriteJson(Path.Combine(profile, "streamEncoder.json"), new Dictionary<string, object>(encoder.Settings) { ["bitrate"] = cast.Quality });
         WriteJson(Path.Combine(profile, "service.json"), new { type = "rtmp_custom", settings = new { server = cast.Server, key = cast.Key, use_auth = false } });
         using (var ours = typeof(ObsSettings).Assembly.GetManifestResourceStream("highlr.lua")!)
         using (var file = File.Create(script))
@@ -94,7 +99,7 @@ public static class ObsSettings
     private static object Collection(Cast cast, string script, string pipe)
     {
         // the names are the script's too; no window while an installed game isn't there yet: the script gets it
-        const string picture = "Game", sound = "Game sound", microphone = "Mic", louder = "Gain";
+        const string picture = "Game", sound = "Game sound", microphone = "Mic", gain = "Gain";
         var window = cast.Game.Exe.Length > 0 ? new Window(0, 0, cast.Game.Exe, cast.Game.WindowClass, cast.Game.Name, 0).ForObs : "";
         object[] parts =
         [
@@ -102,9 +107,10 @@ public static class ObsSettings
             {
                 ["window"] = window, ["priority"] = ByProgram, ["capture_mode"] = "window", ["capture_cursor"] = cast.Game.Cursor, ["capture_overlays"] = false,
             }),
-            Source(3, "wasapi_process_output_capture", sound, new() { ["window"] = window, ["priority"] = ByProgram }),
-            Source(4, "wasapi_input_capture", microphone, new() { ["device_id"] = cast.Microphone.Id }, Source(5, "gain_filter", louder, new() { ["db"] = cast.Gain })),
+            Source(3, "wasapi_process_output_capture", sound, new() { ["window"] = window, ["priority"] = ByProgram }, Gain(5, -cast.Quieter)),
+            Source(4, "wasapi_input_capture", microphone, new() { ["device_id"] = cast.Microphone.Id }, Gain(6, cast.Gain)),
         ];
+        object Gain(int number, double db) => Source(number, "gain_filter", gain, new() { ["db"] = db });
         var items = new[] { (2, picture), (3, sound), (4, microphone) }.Select(part => new
         {
             id = part.Item1, name = part.Item2, source_uuid = Uuid(part.Item1), visible = true, align = 5, bounds_type = 2, bounds_align = 0,

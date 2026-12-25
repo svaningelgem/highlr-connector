@@ -31,6 +31,9 @@ public sealed class Streamer(ObsFolder obs, Func<bool, List<Window>> windows)
     /// <summary>Whether it is, on the stream that's on.</summary>
     public bool HearsDiscord { get; private set; }
 
+    /// <summary>Whether the microphone is muted, on the stream that's on. Each one starts with it on.</summary>
+    public bool Muted => Now is not null && cast!.Muted;
+
     /// <summary>It went over to another game.</summary>
     public event Action<Cast>? Switched;
 
@@ -69,7 +72,7 @@ public sealed class Streamer(ObsFolder obs, Func<bool, List<Window>> windows)
             {
                 if (await TryAsync(wanted, encoder))
                 {
-                    _ = WatchAsync();
+                    _ = WatchAsync(wanted);
                     return;
                 }
 
@@ -113,8 +116,14 @@ public sealed class Streamer(ObsFolder obs, Func<bool, List<Window>> windows)
     /// <summary>Goes on without the game that was closed.</summary>
     public void KeepOn() => closing.Keep();
 
-    /// <summary>The microphone louder by so many dB, on the stream that's on.</summary>
-    public Task LouderAsync(double gain) => TellAsync(line => line.LouderAsync(gain));
+    /// <summary>Changes how the stream that's on sounds or looks.</summary>
+    public void Change(Func<Cast, Cast> how)
+    {
+        if (Now is not null)
+        {
+            cast = how(cast!); // OBS hears it in WatchAsync
+        }
+    }
 
     /// <summary>What a program or a line that goes away throws.</summary>
     private static bool Expected(Exception e) =>
@@ -159,7 +168,7 @@ public sealed class Streamer(ObsFolder obs, Func<bool, List<Window>> windows)
         return false;
     }
 
-    private async Task WatchAsync()
+    private async Task WatchAsync(Cast told)
     {
         try
         {
@@ -193,6 +202,12 @@ public sealed class Streamer(ObsFolder obs, Func<bool, List<Window>> windows)
                     captured = window.Exe; // the game's here, or its launcher made place for it, or it's another one now
                     await link.CursorAsync(cast.Game.Cursor);
                     await link.CaptureAsync(window);
+                }
+
+                if (cast != told)
+                {
+                    await link.ChangeAsync(told, cast);
+                    told = cast;
                 }
 
                 var talk = Discord ? open.Find(VoiceChat.IsDiscord) : null;

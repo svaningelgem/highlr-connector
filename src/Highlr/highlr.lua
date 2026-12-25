@@ -15,6 +15,7 @@ ffi.cdef [[
 local READ_WRITE, EXISTING = 0xC0000000, 3
 local count = ffi.new("uint32_t[1]")
 local pipe
+local quality, times -- the picture's quality asked for during the stream (kbit/s), and how often OBS is still to hear it
 
 local function say(line)
   ffi.C.WriteFile(pipe, line .. "\n", #line + 1, count, nil)
@@ -51,6 +52,20 @@ local orders = {
   gain = function(db)
     change("Mic", "Gain", obs.obs_data_set_double, "db", tonumber(db))
   end,
+  quieter = function(db)
+    change("Game sound", "Gain", obs.obs_data_set_double, "db", -tonumber(db))
+  end,
+  mic = function(id)
+    change("Mic", nil, obs.obs_data_set_string, "device_id", id)
+  end,
+  muted = function(yes)
+    local source = obs.obs_get_source_by_name("Mic")
+    obs.obs_source_set_muted(source, yes == "1")
+    obs.obs_source_release(source)
+  end,
+  quality = function(kbps)
+    quality, times = tonumber(kbps), 2 -- AMD's encoder lets the first time go by
+  end,
   cursor = function(shown)
     change("Game", nil, obs.obs_data_set_bool, "capture_cursor", shown == "1")
   end,
@@ -79,6 +94,18 @@ local orders = {
   end,
 }
 
+-- OBS lowers the quality by itself while the line can't keep up, then goes back to the one the stream began with: not over what was asked since
+local function keep(output)
+  local encoder = obs.obs_output_get_video_encoder(output)
+  local settings = obs.obs_encoder_get_settings(encoder)
+  if times > 0 or obs.obs_data_get_int(settings, "bitrate") > quality then
+    obs.obs_data_set_int(settings, "bitrate", quality)
+    obs.obs_encoder_update(encoder, settings)
+    times = times - 1
+  end
+  obs.obs_data_release(settings)
+end
+
 -- on or not, connecting again or not, bytes sent, frames lost, frames in all
 local function tick()
   local output = obs.obs_frontend_get_streaming_output()
@@ -86,6 +113,9 @@ local function tick()
     say(string.format("%d %d %.0f %d %d",
       obs.obs_output_active(output) and 1 or 0, obs.obs_output_reconnecting(output) and 1 or 0,
       obs.obs_output_get_total_bytes(output), obs.obs_output_get_frames_dropped(output), obs.obs_output_get_total_frames(output)))
+    if quality then
+      keep(output)
+    end
     obs.obs_output_release(output)
   end
   for order, about in heard():gmatch("(%a+) ?([^\n]*)\n") do

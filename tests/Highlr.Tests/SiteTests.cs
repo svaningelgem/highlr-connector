@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using Xunit;
 
 namespace Highlr.Tests;
@@ -77,6 +78,26 @@ public sealed class SiteTests : IDisposable
         new Settings(Discord: true).Save(scratch.At("home"));
         Assert.True(Settings.Load(scratch.At("home")).Discord);
         Assert.False(new Streamer(new ObsFolder(scratch.Folder, ObsBuild.Current), _ => []).Discord);
+    }
+
+    [Fact]
+    public void ThePageSetsTheSoundAndThePictureWithinReason()
+    {
+        var said = JsonSerializer.Deserialize<Said>("""{"type": "quality", "quality": 8000, "quieter": 12.5, "muted": true}""", JsonSerializerOptions.Web)!;
+        Assert.Equal((8000, 12.5, true), (said.Kbps, said.Softer, said.Muted));
+        Assert.Equal((2500, 0), ((said with { Quality = 0 }).Kbps, (said with { Quieter = -9 }).Softer));
+        Assert.Equal((20000, 30), ((said with { Quality = 900000 }).Kbps, (said with { Quieter = 99 }).Softer));
+    }
+
+    [Fact]
+    public void ThePictureIsAtItsBestAndTheGameAsLoudAsItIsUntilToldOtherwise()
+    {
+        scratch.Write("home/settings.json", """{"Microphone": "{mic}", "Gain": 6, "FollowGame": true, "Discord": true}""");
+        var settings = Settings.Load(scratch.At("home"));
+        Assert.Equal((12000, 0), (settings.Quality, settings.Quieter));
+        (settings with { Quality = 8000, Quieter = 5 }).Save(scratch.At("home"));
+        Assert.Equal(settings with { Quality = 8000, Quieter = 5 }, Settings.Load(scratch.At("home")));
+        Assert.False(new Streamer(new ObsFolder(scratch.Folder, ObsBuild.Current), _ => []).Muted);
     }
 
     [Fact]

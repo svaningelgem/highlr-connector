@@ -54,6 +54,35 @@ public sealed class ObsLink : IDisposable
     /// <summary>Makes the microphone louder by so many dB.</summary>
     public Task LouderAsync(double gain) => SayAsync(string.Create(CultureInfo.InvariantCulture, $"gain {gain}"));
 
+    /// <summary>Has the stream sound and look as it's wanted now, instead of as it was.</summary>
+    public async Task ChangeAsync(Cast was, Cast now)
+    {
+        if (now.Muted != was.Muted)
+        {
+            await SayAsync($"muted {(now.Muted ? 1 : 0)}");
+        }
+
+        if (now.Microphone != was.Microphone)
+        {
+            await SayAsync($"mic {now.Microphone.Id}");
+        }
+
+        if (now.Gain != was.Gain)
+        {
+            await LouderAsync(now.Gain);
+        }
+
+        if (now.Quieter != was.Quieter)
+        {
+            await SayAsync(string.Create(CultureInfo.InvariantCulture, $"quieter {now.Quieter}"));
+        }
+
+        if (now.Quality != was.Quality)
+        {
+            await SayAsync(string.Create(CultureInfo.InvariantCulture, $"quality {now.Quality}"));
+        }
+    }
+
     /// <summary>Has the mouse's cursor on the game's picture, or not.</summary>
     public Task CursorAsync(bool shown) => SayAsync($"cursor {(shown ? 1 : 0)}");
 
