@@ -99,15 +99,9 @@ the app takes the login at `/connect/finish?state=<word>` with its own login. So
 
 ### A release
 
-A tag `v<version>`, the one in `Highlr.csproj`, makes a release with `Highlr.exe` in it. Every Highlr.exe out there runs the newest release's
-`Highlr.dll`, once that and its signature are added, from the PC that has the key:
-
-```
-dotnet publish src/Highlr -o artifacts
-cp src/Highlr/bin/Release/net10.0-windows/win-x64/Highlr.dll artifacts
-openssl dgst -sha256 -sign release.pem -out artifacts/Highlr.dll.sig artifacts/Highlr.dll
-gh release upload v<version> artifacts/Highlr.dll artifacts/Highlr.dll.sig
-```
+A tag `v<version>`, the one in `Highlr.csproj`, makes a release: `Highlr.exe`, and its code `Highlr.dll`, which every Highlr.exe out there
+runs from then on, with its signature. The key for that is the secret `RELEASE_KEY` of the repository's environment `release`, which only a
+`v*` tag gets to.
 
 The public half of the key and the release's address are in `Releases.Current`: a fork needs its own. Highlr.exe itself only has to be
 downloaded again for a newer .NET or another library: a release made for a newer .NET is left alone by an older Highlr.exe.

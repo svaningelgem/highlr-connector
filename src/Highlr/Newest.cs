@@ -8,7 +8,7 @@ namespace Highlr;
 /// <summary>Where the app's newest code is (its signature beside it, .sig), and the public half of the key that signs it.</summary>
 public sealed record Releases(string Url, string Key)
 {
-    /// <summary>GitHub's. The key's other half isn't there: what's published without that doesn't run on anyone's PC.</summary>
+    /// <summary>GitHub's. The key's other half is a secret of the release workflow there: what's published without that doesn't run on anyone's PC.</summary>
     public static readonly Releases Current = new(
         "https://github.com/svaningelgem/highlr-connector/releases/latest/download/Highlr.dll",
         "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEu97JQChpBzPxqOXMpunm9x7K+0iTYejZxzbhnzD1h7ZEAdDcmFgQN0GDkLKHkQ7jATrRVrKfJYTdu6bfRE7kjw==");
