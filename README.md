@@ -5,8 +5,9 @@
 Stream your game to your [Highlr](https://highlr.com) account. Open the app, log in, pick the game, press **Go live**.
 Highlr sends the stream on to YouTube and Twitch, and makes clips of your Fortnite games.
 
-Highlr.exe is one file: start it, there's nothing to install or set up. It brings its own [OBS Studio](https://obsproject.com), and it keeps
-itself up to date, so you download it once. Windows doesn't know it yet, so it may warn you the first time: choose More info, Run anyway.
+Highlr.exe is one file: open it, there's nothing to set up. It puts itself in a folder of its own and in your Start menu, so you can delete the
+download. It brings its own [OBS Studio](https://obsproject.com), and it keeps itself up to date, so you download it once. Windows doesn't know it
+yet, so it may warn you the first time: choose More info, Run anyway.
 
 - **Your account is the website**, shown in the app's window: your platforms, the thumbnails of your lives, your clips and your
   chat. How your stream is made is up to the website too, so most of what's new there needs no new app. Only a platform's own login
@@ -34,14 +35,15 @@ itself up to date, so you download it once. Windows doesn't know it yet, so it m
 - **The video** is made by your graphics card (NVIDIA, AMD or Intel): 1080p at 60 frames per second, 12 Mbit/s, or
   less if your connection can't take that.
 
-It needs Windows 10 (version 2004) or 11, 64-bit, and about 600 MB of disk space.
+It needs Windows 10 (version 2004) or 11, 64-bit, and about 700 MB of disk space.
 
 ## What it does on your PC
 
-Everything is in `%LOCALAPPDATA%\Highlr`; to remove the app, delete that folder and `Highlr.exe`.
+Everything is in `%LOCALAPPDATA%\Highlr`; to remove the app, delete that folder, and Highlr in your Start menu.
 
 | | |
 |---|---|
+| `Highlr.exe` | The app. This is the one that runs, whichever Highlr.exe you open: a newer one, a download say, is copied here first, whatever it's called there. |
 | `obs-<version>` | OBS Studio, downloaded the first time from its makers' own release and checked against the hash in the app. It starts when you go live and closes when you stop, with settings of its own: an OBS you installed yourself isn't touched. Close yours while you stream with Highlr, because only one can capture the game. |
 | `browser` | The website's cookies: they keep you logged in. |
 | `Highlr.dll`, and with `.sig` and `.etag` | The app's newest code, its signature, and which one it is. Each time you open the app it asks this repository for its latest release. If that's another one, the app downloads it (0.3 MB), and runs it if it's signed with Highlr's key. |
@@ -65,6 +67,7 @@ Highlr.exe --site https://example.com      # another server than highlr.com
 | | |
 |---|---|
 | `Program`, `Newest` | the start: the newest release's code, in the place of the one in Highlr.exe |
+| `Installed` | Highlr.exe in the app's folder and in the Start menu: the newest that was opened, in the place of any other |
 | `MainWindow` | the window: the site in [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/), and what its pages can have done |
 | `Site` | which addresses are the site's, and the messages to and from its pages |
 | `Setup`, `Scene` | a stream as the page wants it; what OBS gets to hear of that, and what may be on a stream at all |
@@ -156,8 +159,8 @@ key for that is the secret `RELEASE_KEY` of the repository's environment `releas
 release's address are in `Releases.Current`: a fork needs its own.
 
 `Highlr.exe` isn't in a release. It's the only file of the branch `download`, and the workflow of that name makes it again when a part of its
-own changes: how it starts, its libraries, its icon. For a newer .NET, run that workflow by hand. An older Highlr.exe goes on
-with the newest release, until one is made for a newer .NET: then it has to be downloaded again.
+own changes: how it starts, its libraries, its icon. For a newer .NET, run that workflow by hand. Its file version is when it was made: that's how the
+newer of two is known. An older Highlr.exe goes on with the newest release, until one is made for a newer .NET: then it has to be downloaded again.
 
 ### A new OBS
 

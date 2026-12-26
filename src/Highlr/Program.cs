@@ -8,14 +8,17 @@ public static class Program
     /// <summary>The app's folder on this PC.</summary>
     internal static readonly string Home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Highlr");
 
-    /// <summary>Starts the newest release's <see cref="Run"/>, once this is published as one file: what a developer builds runs its own.</summary>
+#pragma warning disable IL3000 // code in that one file has no place of its own: that's how it's seen
+    /// <summary>Whether this is Highlr.exe as it's published, one file: not what a developer builds.</summary>
+    private static bool Published => typeof(Program).Assembly.Location.Length == 0;
+#pragma warning restore IL3000
+
+    /// <summary>Starts the newest release's <see cref="Run"/>: what a developer builds runs its own.</summary>
     [STAThread]
     private static void Main(string[] args)
     {
         var newest = typeof(Program).Assembly;
-#pragma warning disable IL3000 // code in that one file has no place of its own: that's how it's seen
-        if (newest.Location.Length == 0)
-#pragma warning restore IL3000
+        if (Published)
         {
             using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
             newest = new Newest(Home, Releases.Current).GetAsync(http).GetAwaiter().GetResult();
@@ -32,10 +35,17 @@ public static class Program
     {
         ApplicationConfiguration.Initialize();
         Application.SetColorMode(SystemColorMode.Dark);
+        var installed = new Installed(Home, Environment.GetFolderPath(Environment.SpecialFolder.Programs));
+        if (Published && installed.RunsInsteadOf(Environment.ProcessPath!, args))
+        {
+            return;
+        }
+
         using var only = new Mutex(true, "Highlr.App", out var first);
         if (!first)
         {
-            MessageBox.Show("Highlr is open already.", "Highlr");
+            var newer = Published && installed.IsOlderThan(Environment.ProcessPath!);
+            MessageBox.Show($"Highlr is open already.{(newer ? " Close it, and open this one again: it's newer." : "")}", "Highlr");
             return;
         }
 
@@ -49,6 +59,6 @@ public static class Program
             return;
         }
 
-        Application.Run(new MainWindow(new Site(new Uri(args is ["--site", var address] ? address : "https://highlr.com"))));
+        Application.Run(new MainWindow(new Site(new Uri(args is ["--site", var address, ..] ? address : "https://highlr.com"))));
     }
 }

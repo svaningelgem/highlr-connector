@@ -11,7 +11,7 @@ date change with it. What it was before is in git (`git log -p docs/decisions`).
 | [004](004-the-site-decides-how-a-stream-is-made.md) | 2026-12-26 | The site decides how a stream is made, the app has a few functions |
 | [005](005-the-app-decides-what-may-be-on-a-stream.md) | 2026-12-26 | The app decides what may be on a stream |
 | [006](006-the-code-comes-from-signed-releases.md) | 2026-12-26 | The app's code comes from signed releases, when there's a new one |
-| [007](007-highlr-exe-is-downloaded-once.md) | 2026-12-25 | Highlr.exe is downloaded once, from a branch of its own |
+| [007](007-highlr-exe-is-downloaded-once.md) | 2026-12-26 | Highlr.exe is downloaded once, and puts itself in the app's folder |
 | [008](008-the-stream-goes-with-the-game.md) | 2026-12-24 | The stream goes with the game |
 | [009](009-going-live-makes-way-for-the-game.md) | 2026-12-26 | Going live makes way for the game |
 | [010](010-the-graphics-card-makes-the-video.md) | 2026-12-24 | The graphics card makes the video |

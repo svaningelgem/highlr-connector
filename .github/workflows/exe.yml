@@ -26,7 +26,7 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - run: dotnet test -c Release
-      - run: dotnet publish src/Highlr -o artifacts
+      - run: dotnet publish src/Highlr -o artifacts -p:FileVersion=$(Get-Date -AsUTC -Format yyyy.M.d.Hmm) # when it was made: the newest one stays on a PC
       - working-directory: artifacts
         shell: bash
         run: |
