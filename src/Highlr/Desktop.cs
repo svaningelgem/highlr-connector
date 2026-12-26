@@ -25,6 +25,8 @@ internal static partial class Desktop
     private const int Style = -16;
     private const int TitleBar = 0x00C00000;
     private const int Restored = 9;
+    private const uint Locked = 1;
+    private const uint Unlocked = 2;
 
     /// <summary>The windows on the desktop, front to back; with <paramref name="hidden"/> those that don't show too (OBS in the tray).</summary>
     public static unsafe List<Window> Windows(bool hidden = false)
@@ -60,7 +62,10 @@ internal static partial class Desktop
     /// <summary>Asks a window to close, as its own X does.</summary>
     public static void Close(Window window) => PostMessageW(window.Handle, CloseMessage, 0, 0);
 
-    /// <summary>Gives a window the focus, opened again if it was minimized. Windows allows that only while this app has it.</summary>
+    /// <summary>
+    /// Gives a window the focus, opened again if it was minimized: Windows allows that only while this app has it. No program takes it
+    /// from there until <see cref="Release"/>, or a click on another window.
+    /// </summary>
     public static void Focus(Window window)
     {
         if (IsIconic(window.Handle))
@@ -69,7 +74,11 @@ internal static partial class Desktop
         }
 
         SetForegroundWindow(window.Handle);
+        LockSetForegroundWindow(Locked);
     }
+
+    /// <summary>Programs can take the focus again.</summary>
+    public static void Release() => LockSetForegroundWindow(Unlocked);
 
     /// <summary>Where a window goes on another screen: as far from the corner as on the one it was on, no bigger than fits there.</summary>
     public static Rectangle Moved(Rectangle window, Rectangle from, Rectangle to)
@@ -141,6 +150,10 @@ internal static partial class Desktop
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool SetForegroundWindow(nint window);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool LockSetForegroundWindow(uint how);
 
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

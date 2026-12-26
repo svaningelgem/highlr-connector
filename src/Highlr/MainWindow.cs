@@ -323,6 +323,7 @@ internal sealed class MainWindow : Form
                 Keep(settings with { Microphone = cast.Microphone.Id, Gain = cast.Gain });
                 cast = cast with { Quieter = settings.Quieter, Quality = settings.Quality };
                 await Task.WhenAll(streamer.StartAsync(cast, Hardware.GraphicsCards()), MakeWayAsync(cast.Game));
+                Desktop.Release(); // OBS is there: it takes the focus while it starts, though it shows no window
                 if (streamer.Error.Length > 0)
                 {
                     ComeUp(); // the game is in front by now, and the page says what went wrong

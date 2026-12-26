@@ -90,6 +90,67 @@ public sealed class DesktopTests : IDisposable
         Assert.Equal(title, last);
     }
 
+    /// <summary>OBS does that: it takes the focus while it starts, though it shows no window.</summary>
+    [Fact]
+    public async Task WhatTheAppStartsDoesNotTakeTheFocusFromTheGame()
+    {
+        static Process Script(string script) => Process.Start(new ProcessStartInfo("powershell")
+        {
+            CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true,
+            ArgumentList = { "-NoProfile", "-Command", "Add-Type -AssemblyName System.Windows.Forms; " + script },
+        })!;
+        static string Front() => Desktop.Windows(true).Find(window => window.Front)?.Title ?? "";
+
+        var title = $"game {Guid.NewGuid()}";
+        using var game = Script($"[void](New-Object Windows.Forms.Form -Property @{{ Text = '{title}' }}).ShowDialog()");
+        var front = new TaskCompletionSource<string>();
+        var desktop = new Thread(() =>
+        {
+            using var app = new Form { Text = "The app", StartPosition = FormStartPosition.CenterScreen, TopMost = true };
+            app.Shown += async (_, _) =>
+            {
+                try
+                {
+                    Cursor.Position = app.PointToScreen(new Point(app.ClientSize.Width / 2, app.ClientSize.Height / 2));
+                    mouse_event(2, 0, 0, 0, 0);
+                    mouse_event(4, 0, 0, 0, 0);
+                    await Task.Delay(500);
+                    using var obs = Script(
+                        "Add-Type -Namespace Win -Name Api -MemberDefinition '[DllImport(\"user32.dll\")] public static extern bool SetForegroundWindow(IntPtr window);'; "
+                        + "$hidden = (New-Object Windows.Forms.Form -Property @{ Text = 'OBS' }).Handle; 'there'; [void][Console]::In.ReadLine(); "
+                        + "[void][Win.Api]::SetForegroundWindow($hidden); 'tried'; [void][Console]::In.ReadLine()");
+                    await obs.StandardOutput.ReadLineAsync();
+                    Window? window;
+                    while ((window = Desktop.Windows().Find(window => window.Title == title)) is null)
+                    {
+                        await Task.Delay(100);
+                    }
+
+                    Desktop.Focus(window);
+                    await Task.Delay(500);
+                    await obs.StandardInput.WriteLineAsync("now");
+                    await obs.StandardOutput.ReadLineAsync();
+                    await Task.Delay(500);
+                    front.SetResult(Front());
+                    obs.Kill();
+                }
+                catch (Exception e)
+                {
+                    front.SetException(e);
+                }
+
+                app.Close();
+            };
+            Application.Run(app);
+        });
+        desktop.SetApartmentState(ApartmentState.STA);
+        desktop.Start();
+        var last = await front.Task.WaitAsync(TimeSpan.FromMinutes(1), TestContext.Current.CancellationToken);
+        game.Kill();
+        Assert.SkipWhen(last.Length == 0, "nobody's at this desktop, so no window is in front");
+        Assert.Equal(title, last);
+    }
+
     /// <summary>The window in front once the page's button was clicked and that game got the focus; "" when none is at this desktop.</summary>
     private async Task<string> ClickAsync(Form app, string game)
     {
