@@ -111,9 +111,9 @@ public sealed class ObsTests : IDisposable
     }
 
     [Theory]
-    [InlineData(-19, 3.8)] // talking
-    [InlineData(-39, 14.3)] // a whisper
-    [InlineData(0, -11.5)] // a scream
+    [InlineData(-19, 6.8)] // talking, all in one tone
+    [InlineData(-39, 16.3)] // a whisper
+    [InlineData(0, -10.7)] // a scream
     [InlineData(-57, -12.5)] // a room's noise
     public void AWhisperGoesUpAScreamGoesDown(double peak, double change)
     {

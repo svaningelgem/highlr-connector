@@ -6,7 +6,7 @@ namespace Highlr;
 public sealed record Filter(string Name, string Kind, Dictionary<string, object> Settings);
 
 /// <summary>
-/// What evens out a voice: a whisper comes out some 11 dB louder, a scream some 14 dB softer, talking about as loud as it is. What's softer than a
+/// What evens out a voice: a whisper comes out some 13 dB louder, a scream some 15 dB softer, talking about as loud as it is. What's softer than a
 /// whisper goes down first, or a room's noise would come up along with one.
 ///
 /// OBS does it, with filters of its own (<see cref="Filters"/>). Before a stream there's no OBS: the same is done here then, a sample at a time, for
@@ -14,14 +14,14 @@ public sealed record Filter(string Name, string Kind, Dictionary<string, object>
 /// </summary>
 internal sealed class Evener(double rate)
 {
-    private const double RoomUnder = -44, RoomTimes = 2; // what's softer than that (dB) ends up so many times as far under it
+    private const double RoomUnder = -42, RoomTimes = 2; // what's softer than that (dB) ends up so many times as far under it
     private const double WhisperUnder = -15, WhisperKept = 0.4; // what's softer than that keeps so much of its distance to it
-    private const double ScreamOver = -20, ScreamTimes = 4; // of what's louder than that, one dB of so many is left
-    private const double Louder = 3.5; // what all this takes from talking, given back
+    private const double ScreamOver = -18, ScreamTimes = 10; // of what's louder than that, one dB of so many is left
+    private const double Louder = 5.5; // what all this takes from talking, given back
     private const double Knee = 10, Bottom = -60; // OBS's: how gently a whisper's part begins, and under what level it does nothing
 
     // how fast each follows the voice, up and down (ms)
-    private static readonly (int Up, int Down) RoomPace = (10, 100), WhisperPace = (100, 100), ScreamPace = (6, 150);
+    private static readonly (int Up, int Down) RoomPace = (10, 100), WhisperPace = (100, 100), ScreamPace = (3, 200);
 
     private readonly Pace roomPace = new(rate, RoomPace), whisperPace = new(rate, WhisperPace), screamPace = new(rate, ScreamPace);
     private readonly double average = Math.Pow(2, -100 / rate);
