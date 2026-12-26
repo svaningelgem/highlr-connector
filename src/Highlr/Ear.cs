@@ -13,9 +13,11 @@ internal static class Ear
     /// <summary>
     /// Listens to the microphone `to` names, by its id, until it names none. What's told is the loudest sample of each moment: 1 is as loud as can
     /// be, 0 is nothing, also from a microphone that can't be opened: it's unplugged, kept by another program, or shut off in Windows' settings.
+    /// `evens` says at which gain (dB) the voice is evened out, if it is.
     /// </summary>
-    public static Task ListenAsync(Func<string?> to, IProgress<double> tells) => Task.Run(async () => // not on the window's thread: some take seconds to open
+    public static Task ListenAsync(Func<string?> to, IProgress<double> tells, Func<double?>? evens = null) => Task.Run(async () =>
     {
+        // not on the window's thread: some take seconds to open
         while (to() is { } id)
         {
             try
@@ -24,7 +26,7 @@ internal static class Ear
                 using var moments = new PeriodicTimer(Moment);
                 while (to() == id && await moments.WaitForNextTickAsync())
                 {
-                    tells.Report(microphone.Loudest());
+                    tells.Report(microphone.Loudest(evens?.Invoke()));
                 }
             }
             catch (Exception e) when (e is COMException or UnauthorizedAccessException or ArgumentException)
@@ -113,6 +115,7 @@ internal static class Ear
     {
         private readonly IAudioClient client;
         private readonly IAudioCaptureClient heard;
+        private readonly Evener evener;
         private readonly int channels;
 
         public Open(string id)
@@ -123,22 +126,30 @@ internal static class Ear
             client = (IAudioClient)device.Activate(typeof(IAudioClient).GUID, Anywhere, 0);
             var format = client.GetMixFormat(); // Windows' own for all programs: 32-bit floating point
             channels = Marshal.ReadInt16(format, 2);
+            evener = new Evener(Marshal.ReadInt32(format, 4));
             client.Initialize(0, 0, Second, 0, format, 0);
             Marshal.FreeCoTaskMem(format);
             heard = (IAudioCaptureClient)client.GetService(typeof(IAudioCaptureClient).GUID);
             client.Start();
         }
 
-        /// <summary>The loudest sample since the last time.</summary>
-        public unsafe double Loudest()
+        /// <summary>The loudest sample since the last time: as it is, or evened out at that gain (dB), which is still to come on top then too.</summary>
+        public unsafe double Loudest(double? evened)
         {
-            var loudest = 0f;
+            var (loudest, gain) = (0.0, Math.Pow(10, (evened ?? 0) / 20));
             while (heard.GetNextPacketSize() > 0)
             {
                 heard.GetBuffer(out var samples, out var frames, out var flags, out _, out _);
-                foreach (var sample in new ReadOnlySpan<float>((void*)samples, (flags & Silent) == 0 ? (int)frames * channels : 0))
+                var all = new ReadOnlySpan<float>((void*)samples, (flags & Silent) == 0 ? (int)frames * channels : 0);
+                for (var frame = 0; frame < all.Length; frame += channels)
                 {
-                    loudest = Math.Max(loudest, Math.Abs(sample));
+                    var sample = 0.0; // the loudest of its channels
+                    foreach (var one in all.Slice(frame, channels))
+                    {
+                        sample = Math.Abs(one) > Math.Abs(sample) ? one : sample;
+                    }
+
+                    loudest = Math.Max(loudest, Math.Abs(evened is null ? sample : evener.Next(sample * gain) / gain));
                 }
 
                 heard.ReleaseBuffer(frames);

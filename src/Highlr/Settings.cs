@@ -3,11 +3,11 @@ using System.Text.Json;
 namespace Highlr;
 
 /// <summary>
-/// What the app remembers: the microphone last used and how much louder it goes, how much quieter the game does (dB), the picture's quality (kbit/s),
-/// whether a stream follows the player to another game, and whether Discord is heard on it.
+/// What the app remembers: the microphone last used and how much louder it goes, whether the voice is evened out, how much quieter the game goes (dB), the
+/// picture's quality (kbit/s), whether a stream follows the player to another game, and whether Discord is heard on it.
 /// </summary>
 public sealed record Settings(
-    string Microphone = "", double Gain = 0, bool FollowGame = false, bool Discord = false, double Quieter = 0, int Quality = Cast.Best)
+    string Microphone = "", double Gain = 0, bool FollowGame = false, bool Discord = false, double Quieter = 0, int Quality = Cast.Best, bool Even = true)
 {
     private const string Name = "settings.json";
 

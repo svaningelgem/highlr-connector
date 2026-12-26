@@ -4,9 +4,10 @@ namespace Highlr;
 
 /// <summary>
 /// What to stream and where to: the server and stream key, the microphone and how much louder it goes, how much quieter the game does (dB), the
-/// picture's quality (kbit/s). All but where it goes can change during the stream.
+/// picture's quality (kbit/s), whether the voice is evened out (<see cref="Evener"/>). All but where it goes can change during the stream.
 /// </summary>
-public sealed record Cast(string Server, string Key, Game Game, Microphone Microphone, double Gain, double Quieter = 0, int Quality = Cast.Best, bool Muted = false)
+public sealed record Cast(
+    string Server, string Key, Game Game, Microphone Microphone, double Gain, double Quieter = 0, int Quality = Cast.Best, bool Muted = false, bool Even = false)
 {
     /// <summary>What YouTube asks for 1080p at 60.</summary>
     public const int Best = 12000;
@@ -110,7 +111,11 @@ public static class ObsSettings
             Source(3, "wasapi_process_output_capture", sound, new() { ["window"] = window, ["priority"] = ByProgram }, Gain(5, -cast.Quieter)),
             Source(
                 4, "wasapi_input_capture", microphone, new() { ["device_id"] = cast.Microphone.Id },
-                Gain(6, cast.Gain), Source(7, "limiter_filter", "Limiter", new() { ["threshold"] = Level.Most })), // a voice that's too loud is held back, not cut off
+                [
+                    Gain(6, cast.Gain),
+                    .. (cast.Even ? Evener.Filters : []).Select((filter, n) => Source(8 + n, filter.Kind, filter.Name, filter.Settings)),
+                    Source(7, "limiter_filter", "Limiter", new() { ["threshold"] = Level.Most }), // a voice that's too loud is held back, not cut off
+                ]),
         ];
         object Gain(int number, double db) => Source(number, "gain_filter", gain, new() { ["db"] = db });
         var items = new[] { (2, picture), (3, sound), (4, microphone) }.Select(part => new

@@ -84,6 +84,11 @@ public sealed class ObsLink : IDisposable
             await LouderAsync(now.Gain);
         }
 
+        if (now.Even != was.Even)
+        {
+            await SayAsync($"even {(now.Even ? Evener.Order : "")}");
+        }
+
         if (now.Quieter != was.Quieter)
         {
             await SayAsync(string.Create(CultureInfo.InvariantCulture, $"quieter {now.Quieter}"));

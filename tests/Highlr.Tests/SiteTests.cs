@@ -81,6 +81,16 @@ public sealed class SiteTests : IDisposable
     }
 
     [Fact]
+    public void AVoiceIsEvenedOutUnlessToldNotTo()
+    {
+        scratch.Write("home/settings.json", """{"Microphone": "{mic}", "Gain": 6}""");
+        Assert.True(Settings.Load(scratch.At("home")).Even);
+        new Settings(Even: false).Save(scratch.At("home"));
+        Assert.False(Settings.Load(scratch.At("home")).Even);
+        Assert.True(JsonSerializer.Deserialize<Said>("""{"type": "even", "even": true}""", JsonSerializerOptions.Web)!.Even);
+    }
+
+    [Fact]
     public void ThePageSetsTheSoundAndThePictureWithinReason()
     {
         var said = JsonSerializer.Deserialize<Said>("""{"type": "quality", "quality": 8000, "quieter": 12.5, "muted": true}""", JsonSerializerOptions.Web)!;

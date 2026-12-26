@@ -74,6 +74,26 @@ local orders = {
     obs.obs_source_set_muted(source, yes == "1")
     obs.obs_source_release(source)
   end,
+  -- what evens out the voice: only there while it's wanted, between its gain and what holds it back
+  even = function(filters)
+    local mic = obs.obs_get_source_by_name("Mic")
+    for _, name in ipairs({"Room", "Whisper", "Scream"}) do
+      local filter = obs.obs_source_get_filter_by_name(mic, name)
+      if filter ~= nil then
+        obs.obs_source_filter_remove(mic, filter)
+        obs.obs_source_release(filter)
+      end
+    end
+    for name, kind, set in filters:gmatch("(%a+) ([%a_]+) (%b{})") do
+      local settings = obs.obs_data_create_from_json(set)
+      local filter = obs.obs_source_create_private(kind, name, settings)
+      obs.obs_source_filter_add(mic, filter)
+      obs.obs_source_filter_set_order(mic, filter, obs.OBS_ORDER_MOVE_UP) -- a new one comes last
+      obs.obs_source_release(filter)
+      obs.obs_data_release(settings)
+    end
+    obs.obs_source_release(mic)
+  end,
   quality = function(kbps)
     quality, times = tonumber(kbps), 2 -- AMD's encoder lets the first time go by
   end,

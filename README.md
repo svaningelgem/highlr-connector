@@ -16,9 +16,11 @@ itself up to date, so you download it once. Windows doesn't know it yet, so it m
 - **Press Go live and you're in your game**: it gets the focus, and the app makes way: it fills your other screen, if you have one.
 - **On the stream**: the game's window, the game's sound and your microphone. Nothing else on your PC shows or can be
   heard. (A game's own voice chat is part of its sound. For Minecraft's, the app warns you.)
-- **See how loud you are**: a bar on the Go live tab moves while you talk, from blue (too soft) over green (good) to red (too loud), with the
-  microphone's volume under it. During a stream it shows what your viewers get. Before one the app listens to your microphone for that, only
-  while you have the tab in front of you; nothing of what it hears is kept or sent, only how loud it is.
+- **See how loud you are**: a strip under your microphone on the Go live tab lights up while you talk, from blue (too soft) over green (good) to red
+  (too loud), with the volume under it. During a stream it shows what your viewers get. Before one the app listens to your microphone for that,
+  only while you have the tab in front of you; nothing of what it hears is kept or sent, only how loud it is.
+- **Whisper or scream, your viewers hear you**: the app evens out your voice, with OBS's own filters. A whisper goes up, a scream goes down, and a room's
+  noise doesn't come along. Other soft sounds do: if your viewers hear your speakers, untick the box.
 - **Discord only if you want it**: tick the box on the Go live tab, before or during a stream, and everyone in your voice chat can be
   heard on it. It has to be Discord's own app, not a browser, with its window opened once: Windows gives no sound of a program that only
   sits next to the clock.
@@ -43,7 +45,7 @@ Everything is in `%LOCALAPPDATA%\Highlr`; to remove the app, delete that folder 
 | `obs-<version>` | OBS Studio, downloaded the first time from its makers' own release and checked against the hash in the app. It starts when you go live and closes when you stop, with settings of its own: an OBS you installed yourself isn't touched. Close yours while you stream with Highlr, because only one can capture the game. |
 | `browser` | The website's cookies: they keep you logged in. |
 | `Highlr.dll`, `Highlr.dll.sig` | The app's newest code, and its signature. Each time you open the app it gets them from this repository's latest release, and runs that code if it's newer than its own and signed with Highlr's key. |
-| `settings.json` | The microphone you used last and how much louder it goes, how much quieter the game does, the picture's quality, whether the stream goes along to another game, and whether Discord is heard on it. |
+| `settings.json` | The microphone you used last, how much louder it goes and whether your voice is evened out, how much quieter the game goes, the picture's quality, whether the stream goes along to another game, and whether Discord is heard on it. |
 
 If the app closes or crashes, its OBS closes too, so a stream never goes on without a way to stop it.
 
@@ -67,6 +69,7 @@ Highlr.exe --site https://example.com      # another server than highlr.com
 | `ObsFolder`, `ObsSettings` | OBS's download, and the profile and scene written before each stream |
 | `ObsLink`, `highlr.lua` | the line to OBS: a script in it reports twice a second, how loud the microphone is 20 times a second, and takes orders, over a pipe |
 | `Ear` | how loud the microphone is while there's no stream |
+| `Evener` | what evens out the voice: the filters for OBS, and the same sums for `Ear` |
 | `Games`, `Hardware`, `Desktop` | the games, microphones, graphics cards and windows of this PC |
 
 ### The page and the app
@@ -79,7 +82,7 @@ there, for the Go live tab in another browser:
  "obs": {"ready": false, "percent": 43.4, "error": ""},
  "games": [{"name": "Minecraft", "running": true, "known": true}], "front": "Minecraft",
  "mics": [{"name": "Windows' default microphone", "id": "default"}],
- "mic": "default", "gain": 0, "muted": false, "quieter": 0, "quality": 12000, "follow": false, "discord": "off", "voices": false, "error": "",
+ "mic": "default", "gain": 0, "even": true, "muted": false, "quieter": 0, "quality": 12000, "follow": false, "discord": "off", "voices": false, "error": "",
  "live": {"game": "Minecraft", "seconds": 12.5, "kbps": 12021, "dropped": 0, "frames": 750, "reconnecting": false, "closing": null}}
 ```
 
@@ -106,6 +109,7 @@ The page sends:
 | `{"type": "mic", "mic"}` | another microphone, by its id |
 | `{"type": "gain", "gain"}` | the microphone louder by so many dB, or softer: -20 to 20 |
 | `{"type": "listen", "mic"}` | say how loud that microphone is for the next 10 seconds, if there's no stream: the page asks again as long as it shows it |
+| `{"type": "even", "even"}` | whether the voice is evened out: a whisper up, a scream down |
 | `{"type": "muted", "muted"}` | whether the microphone is muted: each stream starts with it on |
 | `{"type": "quieter", "quieter"}` | the game quieter by so many dB |
 | `{"type": "quality", "quality"}` | the picture's quality, in kbit/s |

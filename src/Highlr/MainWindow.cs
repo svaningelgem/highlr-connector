@@ -304,7 +304,7 @@ internal sealed class MainWindow : Form
                     new ObsState(obs.Ready, percent, obsError),
                     [.. games.Select(game => new GameState(game.Name, game.In(windows) is not null, Library.Known.Contains(game)))],
                     (from window in windows from game in games where game.Owns(window) select game.Name).FirstOrDefault(""),
-                    Hardware.Microphones(), settings.Microphone, settings.Gain, streamer.Muted, settings.Quieter, settings.Quality, settings.FollowGame,
+                    Hardware.Microphones(), settings.Microphone, settings.Gain, settings.Even, streamer.Muted, settings.Quieter, settings.Quality, settings.FollowGame,
                     !settings.Discord ? "off" : streamer.HearsDiscord || windows.Exists(VoiceChat.IsDiscord) ? "on" : "missing", Voices, streamer.Now, streamer.Error);
             });
             Tell(state);
@@ -333,7 +333,8 @@ internal sealed class MainWindow : Form
             listening = true;
             await Ear.ListenAsync(
                 () => streamer.Now is null && DateTime.UtcNow < listens.Until ? listens.Microphone : null,
-                new Progress<double>(loudest => Tell(Level.Of(loudest, settings.Gain))));
+                new Progress<double>(loudest => Tell(Level.Of(loudest, settings.Gain))),
+                () => settings.Even ? settings.Gain : null);
             listening = false;
         }
     }
@@ -348,7 +349,7 @@ internal sealed class MainWindow : Form
                 break;
             case "live" when obs.Ready && said.For(site, games, Hardware.Microphones()) is { } cast:
                 Keep(settings with { Microphone = cast.Microphone.Id, Gain = cast.Gain });
-                cast = cast with { Quieter = settings.Quieter, Quality = settings.Quality };
+                cast = cast with { Quieter = settings.Quieter, Quality = settings.Quality, Even = settings.Even };
                 await Task.WhenAll(streamer.StartAsync(cast, Hardware.GraphicsCards()), MakeWayAsync(cast.Game));
                 Desktop.Release(); // OBS is there: it takes the focus while it starts, though it shows no window
                 if (streamer.Error.Length > 0)
@@ -380,6 +381,10 @@ internal sealed class MainWindow : Form
             case "gain":
                 Keep(settings with { Gain = said.Louder });
                 streamer.Change(cast => cast with { Gain = said.Louder });
+                break;
+            case "even":
+                Keep(settings with { Even = said.Even });
+                streamer.Change(cast => cast with { Even = said.Even });
                 break;
             case "muted":
                 streamer.Change(cast => cast with { Muted = said.Muted });

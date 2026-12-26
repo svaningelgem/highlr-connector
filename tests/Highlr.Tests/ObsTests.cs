@@ -96,6 +96,38 @@ public sealed class ObsTests : IDisposable
     }
 
     [Fact]
+    public void AVoiceIsEvenedOutBetweenItsGainAndWhatHoldsItBack()
+    {
+        ObsSettings.Write(scratch.Folder, Cast with { Even = true }, Encoder.For([]).Single(), "a-pipe");
+        var scene = JsonDocument.Parse(File.ReadAllText(scratch.At("config/obs-studio/basic/scenes/Highlr.json"))).RootElement;
+        var filters = scene.GetProperty("sources").EnumerateArray().Single(source => source.GetProperty("name").GetString() == "Mic").GetProperty("filters").EnumerateArray().ToList();
+        Assert.Equal(
+            ["gain_filter", "expander_filter", "upward_compressor_filter", "compressor_filter", "limiter_filter"],
+            filters.Select(filter => filter.GetProperty("id").GetString()));
+        Assert.Equal(filters.Count, filters.Select(filter => filter.GetProperty("uuid").GetString()).Distinct().Count());
+        Assert.Equal(
+            Evener.Order,
+            string.Join(' ', filters[1..^1].Select(filter => $"{filter.GetProperty("name")} {filter.GetProperty("id")} {filter.GetProperty("settings").GetRawText()}")));
+    }
+
+    [Theory]
+    [InlineData(-19, 3.8)] // talking
+    [InlineData(-39, 14.3)] // a whisper
+    [InlineData(0, -11.5)] // a scream
+    [InlineData(-57, -12.5)] // a room's noise
+    public void AWhisperGoesUpAScreamGoesDown(double peak, double change)
+    {
+        var (evener, loudest) = (new Evener(48000), 0.0);
+        for (var n = 0; n < 48000; n++)
+        {
+            var sample = evener.Next(Math.Pow(10, peak / 20) * Math.Sin(2 * Math.PI * 440 * n / 48000));
+            loudest = n < 40000 ? 0 : Math.Max(loudest, Math.Abs(sample)); // it takes a moment
+        }
+
+        Assert.InRange((20 * Math.Log10(loudest)) - peak, change - 0.5, change + 0.5);
+    }
+
+    [Fact]
     public async Task AnInstalledGameHasNoWindowToCaptureUntilItShows()
     {
         ObsSettings.Write(scratch.Folder, Cast with { Game = new Game("One", Folder: @"D:\One") }, Encoder.For([]).Single(), "a-pipe");
@@ -195,6 +227,22 @@ public sealed class ObsTests : IDisposable
         {
             Assert.Equal(order, await hears.ReadLineAsync(TestContext.Current.CancellationToken));
         }
+    }
+
+    [Fact]
+    public async Task AVoiceIsEvenedOutOrNotDuringTheStream()
+    {
+        using var link = new ObsLink();
+        var first = link.NextAsync();
+        await using var obs = new NamedPipeClientStream(".", link.Name, PipeDirection.InOut, PipeOptions.Asynchronous);
+        await obs.ConnectAsync(TestContext.Current.CancellationToken);
+        await obs.WriteAsync("1 0 0 0 0\n"u8.ToArray(), TestContext.Current.CancellationToken);
+        await first;
+        await link.ChangeAsync(Cast, Cast with { Even = true });
+        await link.ChangeAsync(Cast with { Even = true }, Cast);
+        using var hears = new StreamReader(obs);
+        Assert.Equal($"even {Evener.Order}", await hears.ReadLineAsync(TestContext.Current.CancellationToken));
+        Assert.Equal("even ", await hears.ReadLineAsync(TestContext.Current.CancellationToken));
     }
 
     [Fact]

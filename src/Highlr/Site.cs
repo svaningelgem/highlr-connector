@@ -42,11 +42,12 @@ public sealed record Site(Uri Address)
 
 /// <summary>
 /// What a page says to the app: hello; live, with where to and what; another game; whether to follow the player to one, or to have Discord heard; another
-/// microphone, muted or not, its gain; listen how loud it is; the game quieter; the picture's quality; go on without the game that was closed; stop.
+/// microphone, muted or not, its gain, its voice evened out or not; listen how loud it is; the game quieter; the picture's quality; go on without the game
+/// that was closed; stop.
 /// </summary>
 internal sealed partial record Said(
     string Type, string Server = "", string Key = "", string Game = "", string Mic = "", double Gain = 0, bool Follow = false, bool Discord = false,
-    bool Muted = false, double Quieter = 0, int Quality = Cast.Best)
+    bool Muted = false, bool Even = false, double Quieter = 0, int Quality = Cast.Best)
 {
     /// <summary>The gain asked for, within reason (dB).</summary>
     public double Louder => Math.Clamp(Gain, -20, 20);
@@ -72,7 +73,7 @@ internal sealed partial record Said(
 /// whether Discord is heard (on, off, or missing: it shows no window), the stream, what went wrong.
 /// </summary>
 internal sealed record State(
-    ObsState Obs, IReadOnlyList<GameState> Games, string Front, IReadOnlyList<Microphone> Mics, string Mic, double Gain, bool Muted, double Quieter, int Quality,
+    ObsState Obs, IReadOnlyList<GameState> Games, string Front, IReadOnlyList<Microphone> Mics, string Mic, double Gain, bool Even, bool Muted, double Quieter, int Quality,
     bool Follow, string Discord, bool Voices, Live? Live, string Error)
 {
     /// <summary>What it is, for the page.</summary>
