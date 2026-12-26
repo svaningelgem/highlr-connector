@@ -10,5 +10,6 @@ Decided 2026-12-24.
 - **The game is closed:** the stream stops after the time in the setup (`closing`). The app shows itself with the Go live tab, where
   the time that's left is. If the game comes back, after a crash say, the stream goes on. The player can keep it on without the
   game.
+- **The window is closed during a stream:** the app asks first whether to stop, and Enter is No.
 
 **Why.** Nobody should be live without knowing it, and a stream should never show something the player didn't choose to show.

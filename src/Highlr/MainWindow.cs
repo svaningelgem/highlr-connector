@@ -94,7 +94,9 @@ internal sealed class MainWindow : Form
         }
 
         closing.Cancel = true; // until the stream is stopped
-        if (MessageBox.Show(this, "You're live. Stop the stream and close?", Text, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
+        var sure = MessageBox.Show( // Enter is No
+            this, "You're live. Stop the stream and close?", Text, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+        if (sure == DialogResult.Yes)
         {
             await streamer.StopAsync();
             while (streamer.Now is not null)
