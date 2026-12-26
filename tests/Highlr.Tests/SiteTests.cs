@@ -89,6 +89,31 @@ public sealed class SiteTests : IDisposable
         Assert.Equal((20000, 30), ((said with { Quality = 900000 }).Kbps, (said with { Quieter = 99 }).Softer));
     }
 
+    [Theory]
+    [InlineData(1, 0, -6)]
+    [InlineData(0.1, 0, -20)]
+    [InlineData(0.1, 6, -14)]
+    [InlineData(0.1, -7.5, -27.5)]
+    [InlineData(0.4, 20, -6)]
+    [InlineData(0, 20, -100)]
+    [InlineData(double.NaN, 0, -100)]
+    public void HowLoudTheMicrophoneWouldBeOnAStream(double loudest, double gain, double db) => Assert.Equal(new Level(db), Level.Of(loudest, gain));
+
+    [Fact]
+    public void ThePageHearsHowLoudTheMicrophoneIs()
+    {
+        Assert.Equal("""{"db":-20,"type":"level"}""", JsonSerializer.Serialize(Level.Of(0.1), JsonSerializerOptions.Web));
+        Assert.Equal((-7.5, -20, 20), (new Said("gain", Gain: -7.5).Louder, new Said("gain", Gain: -99).Louder, new Said("gain", Gain: 99).Louder));
+    }
+
+    [Fact]
+    public async Task AMicrophoneThatIsNotThereIsSilentUntilNobodyListens()
+    {
+        var (asked, told) = (0, new Told());
+        await Ear.ListenAsync(() => asked++ < 1 ? "{0.0.1.00000000}.{not there}" : null, told);
+        Assert.Equal([0], told.Heard);
+    }
+
     [Fact]
     public void ThePictureIsAtItsBestAndTheGameAsLoudAsItIsUntilToldOtherwise()
     {
@@ -108,6 +133,13 @@ public sealed class SiteTests : IDisposable
         Assert.Equal(new Settings(Headset.Id, 6), Settings.Load(scratch.At("home")));
         scratch.Write("home/settings.json", "{ half a fi");
         Assert.Equal(new Settings(), Settings.Load(scratch.At("home")));
+    }
+
+    private sealed class Told : IProgress<double>
+    {
+        public List<double> Heard { get; } = [];
+
+        public void Report(double value) => Heard.Add(value);
     }
 
     private sealed class Hears : HttpMessageHandler

@@ -7,7 +7,10 @@ namespace Highlr;
 /// <summary>What OBS says of the stream: whether it's on, or connecting again; the bytes sent, the frames lost and those in all since it (re)connected.</summary>
 public sealed record Status(bool On, bool Reconnecting, long Bytes, long Dropped, long Frames);
 
-/// <summary>The line to an OBS: the app's script in it (highlr.lua) says how the stream goes twice a second, and does what it's told.</summary>
+/// <summary>
+/// The line to an OBS: the app's script in it (highlr.lua) says how the stream goes twice a second, how loud the microphone is on it 20 times a
+/// second, and does what it's told.
+/// </summary>
 public sealed class ObsLink : IDisposable
 {
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(40);
@@ -23,10 +26,13 @@ public sealed class ObsLink : IDisposable
         hears = new StreamReader(pipe);
     }
 
+    /// <summary>The loudest sample the stream got of the microphone, 20 times a second: 1 is as loud as can be, 0 nothing, or muted.</summary>
+    public event Action<double>? Heard;
+
     /// <summary>The pipe's name, for the script.</summary>
     public string Name { get; } = $"highlr-{Guid.NewGuid():N}";
 
-    /// <summary>The next it says; null once OBS is gone. TimeoutException if it doesn't come, or hangs.</summary>
+    /// <summary>The next it says of the stream; null once OBS is gone. TimeoutException if it doesn't come, or hangs.</summary>
     public async Task<Status?> NextAsync()
     {
         using var soon = new CancellationTokenSource(Patience);
@@ -37,7 +43,13 @@ public sealed class ObsLink : IDisposable
                 await pipe.WaitForConnectionAsync(soon.Token);
             }
 
-            return await hears.ReadLineAsync(soon.Token) is { } line && line.Split(' ') is [var on, var again, .. var counts]
+            var line = await hears.ReadLineAsync(soon.Token);
+            for (; line?.Split(' ') is ["mic", var loudest]; line = await hears.ReadLineAsync(soon.Token))
+            {
+                Heard?.Invoke(double.Parse(loudest, CultureInfo.InvariantCulture) / 100_000);
+            }
+
+            return line?.Split(' ') is [var on, var again, .. var counts]
                 && counts.Select(count => long.Parse(count, CultureInfo.InvariantCulture)).ToArray() is [var bytes, var dropped, var frames]
                 ? new Status(on == "1", again == "1", bytes, dropped, frames)
                 : null;

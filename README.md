@@ -16,6 +16,9 @@ itself up to date, so you download it once. Windows doesn't know it yet, so it m
 - **Press Go live and you're in your game**: it gets the focus, and the app makes way: it fills your other screen, if you have one.
 - **On the stream**: the game's window, the game's sound and your microphone. Nothing else on your PC shows or can be
   heard. (A game's own voice chat is part of its sound. For Minecraft's, the app warns you.)
+- **See how loud you are**: a bar on the Go live tab moves while you talk, from blue (too soft) over green (good) to red (too loud), with the
+  microphone's volume under it. During a stream it shows what your viewers get. Before one the app listens to your microphone for that, only
+  while you have the tab in front of you; nothing of what it hears is kept or sent, only how loud it is.
 - **Discord only if you want it**: tick the box on the Go live tab, before or during a stream, and everyone in your voice chat can be
   heard on it. It has to be Discord's own app, not a browser, with its window opened once: Windows gives no sound of a program that only
   sits next to the clock.
@@ -62,7 +65,8 @@ Highlr.exe --site https://example.com      # another server than highlr.com
 | `Streamer` | a stream, from start to end: tries the encoders, watches OBS, follows the game's window |
 | `Follower`, `Closing` | when the player went over to another game, or closed the one that's streamed |
 | `ObsFolder`, `ObsSettings` | OBS's download, and the profile and scene written before each stream |
-| `ObsLink`, `highlr.lua` | the line to OBS: a script in it reports twice a second and takes orders, over a pipe |
+| `ObsLink`, `highlr.lua` | the line to OBS: a script in it reports twice a second, how loud the microphone is 20 times a second, and takes orders, over a pipe |
+| `Ear` | how loud the microphone is while there's no stream |
 | `Games`, `Hardware`, `Desktop` | the games, microphones, graphics cards and windows of this PC |
 
 ### The page and the app
@@ -81,7 +85,16 @@ there, for the Go live tab in another browser:
 
 `front` is the running game whose window is the nearest to the front. `discord` is `off`, `on`, or `missing`: wanted, but there's no window
 of it to hear it by. `live` is null while there's no stream, and all zero while one
-starts; its `closing` has the seconds before it stops, once its game was closed. The page sends:
+starts; its `closing` has the seconds before it stops, once its game was closed.
+
+How loud the microphone is comes 20 times a second while there's a stream, or while the page asks for it: its loudest sample since the last
+time, in dB, as the stream gets it, or would. That's never above -6, where a voice is held back; -100 is nothing at all, or muted.
+
+```json
+{"type": "level", "db": -23.4}
+```
+
+The page sends:
 
 | Message | |
 |---|---|
@@ -91,7 +104,8 @@ starts; its `closing` has the seconds before it stops, once its game was closed.
 | `{"type": "follow", "follow"}` | whether it does so by itself when another game is played |
 | `{"type": "discord", "discord"}` | whether Discord is heard on the stream, also on the one that's on |
 | `{"type": "mic", "mic"}` | another microphone, by its id |
-| `{"type": "gain", "gain"}` | the microphone louder by so many dB |
+| `{"type": "gain", "gain"}` | the microphone louder by so many dB, or softer: -20 to 20 |
+| `{"type": "listen", "mic"}` | say how loud that microphone is for the next 10 seconds, if there's no stream: the page asks again as long as it shows it |
 | `{"type": "muted", "muted"}` | whether the microphone is muted: each stream starts with it on |
 | `{"type": "quieter", "quieter"}` | the game quieter by so many dB |
 | `{"type": "quality", "quality"}` | the picture's quality, in kbit/s |

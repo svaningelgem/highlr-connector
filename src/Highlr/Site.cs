@@ -42,14 +42,14 @@ public sealed record Site(Uri Address)
 
 /// <summary>
 /// What a page says to the app: hello; live, with where to and what; another game; whether to follow the player to one, or to have Discord heard; another
-/// microphone, muted or not, its gain; the game quieter; the picture's quality; go on without the game that was closed; stop.
+/// microphone, muted or not, its gain; listen how loud it is; the game quieter; the picture's quality; go on without the game that was closed; stop.
 /// </summary>
 internal sealed partial record Said(
     string Type, string Server = "", string Key = "", string Game = "", string Mic = "", double Gain = 0, bool Follow = false, bool Discord = false,
     bool Muted = false, double Quieter = 0, int Quality = Cast.Best)
 {
     /// <summary>The gain asked for, within reason (dB).</summary>
-    public double Louder => Math.Clamp(Gain, 0, 20);
+    public double Louder => Math.Clamp(Gain, -20, 20);
 
     /// <summary>How much quieter the game is to be, within reason (dB).</summary>
     public double Softer => Math.Clamp(Quieter, 0, 30);
@@ -77,6 +77,25 @@ internal sealed record State(
 {
     /// <summary>What it is, for the page.</summary>
     public string Type => "state";
+}
+
+/// <summary>
+/// How loud the microphone was a moment ago (dB: 0 is as loud as can be, -100 nothing at all), on the stream, or as it would be there: the page hears it
+/// 20 times a second while there's one, or while it asks for it.
+/// </summary>
+internal sealed record Level(double Db)
+{
+    /// <summary>What a voice is held back to on the stream, however loud it comes in (dB).</summary>
+    public const double Most = -6;
+
+    /// <summary>What it is, for the page.</summary>
+    public string Type => "level";
+
+    /// <summary>The level by the loudest sample, 1 being as loud as can be.</summary>
+    public static Level Of(double loudest) => new(Math.Round(20 * Math.Log10(loudest > 1e-5 ? loudest : 1e-5), 1));
+
+    /// <summary>The level by the microphone's own loudest sample, as it would be on a stream: louder by its gain (dB), and held back.</summary>
+    public static Level Of(double loudest, double gain) => new(Math.Min(Of(loudest * Math.Pow(10, gain / 20)).Db, Most));
 }
 
 /// <summary>OBS: there, or how far its download is, or why it isn't.</summary>

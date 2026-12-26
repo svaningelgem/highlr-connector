@@ -1,4 +1,5 @@
--- The app's hand in its OBS: twice a second it says how the stream goes, and does what the app asked meanwhile.
+-- The app's hand in its OBS: twice a second it says how the stream goes, and does what the app asked meanwhile; 20 times a second it says how
+-- loud the microphone is on the stream.
 --
 -- Over a pipe: OBS's own remote control listens on the network, and Windows' firewall would ask the player about that.
 -- It runs while OBS makes the picture, so it never waits: only what's in the pipe already is read.
@@ -10,9 +11,19 @@ ffi.cdef [[
   int PeekNamedPipe(void *pipe, void *buffer, uint32_t size, uint32_t *read, uint32_t *there, uint32_t *left);
   int ReadFile(void *pipe, void *buffer, uint32_t size, uint32_t *read, void *overlapped);
   int WriteFile(void *pipe, const char *text, uint32_t size, uint32_t *written, void *overlapped);
+
+  typedef struct { float *samples[6][8]; } audio_mix; // what goes out of a source now: 6 tracks, 8 channels
+  void *obs_get_source_by_name(const char *name);
+  void obs_source_release(void *source);
+  bool obs_source_muted(const void *source);
+  bool obs_source_audio_pending(const void *source);
+  void obs_source_get_audio_mix(const void *source, audio_mix *audio);
 ]]
 
 local READ_WRITE, EXISTING = 0xC0000000, 3
+local STEREO, SAMPLES = 2, 1024
+local libobs = ffi.load("obs")
+local audio, loudest, frames = ffi.new("audio_mix"), 0, 0
 local count = ffi.new("uint32_t[1]")
 local pipe
 local quality, times -- the picture's quality asked for during the stream (kbit/s), and how often OBS is still to hear it
@@ -120,6 +131,28 @@ local function tick()
   end
   for order, about in heard():gmatch("(%a+) ?([^\n]*)\n") do
     orders[order](about)
+  end
+end
+
+-- with every frame, so none of the sound is missed: it comes in pieces that last longer. Said in hundred thousandths of what's as loud as can be
+function script_tick()
+  local mic = libobs.obs_get_source_by_name("Mic")
+  if mic ~= nil then
+    if not (libobs.obs_source_audio_pending(mic) or libobs.obs_source_muted(mic)) then
+      libobs.obs_source_get_audio_mix(mic, audio)
+      for channel = 0, STEREO - 1 do
+        local samples = audio.samples[0][channel]
+        for i = 0, SAMPLES - 1 do
+          loudest = math.max(loudest, math.abs(samples[i]))
+        end
+      end
+    end
+    libobs.obs_source_release(mic)
+  end
+  frames = frames + 1
+  if frames == 3 then
+    say(string.format("mic %d", loudest * 100000))
+    loudest, frames = 0, 0
   end
 end
 

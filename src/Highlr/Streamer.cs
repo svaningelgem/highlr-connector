@@ -34,6 +34,9 @@ public sealed class Streamer(ObsFolder obs, Func<bool, List<Window>> windows)
     /// <summary>Whether the microphone is muted, on the stream that's on. Each one starts with it on.</summary>
     public bool Muted => Now is not null && cast!.Muted;
 
+    /// <summary>How loud the microphone is on the stream that's on (<see cref="ObsLink.Heard"/>).</summary>
+    public event Action<double>? Heard;
+
     /// <summary>It went over to another game.</summary>
     public event Action<Cast>? Switched;
 
@@ -145,6 +148,7 @@ public sealed class Streamer(ObsFolder obs, Func<bool, List<Window>> windows)
     private async Task<bool> TryAsync(Cast cast, Encoder encoder)
     {
         link = new ObsLink();
+        link.Heard += loudest => Heard?.Invoke(loudest);
         ObsSettings.Write(obs.Path, cast, encoder, link.Name);
         captured = cast.Game.Exe;
         process = Process.Start(new ProcessStartInfo(obs.Exe)

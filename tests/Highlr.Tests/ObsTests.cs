@@ -129,6 +129,22 @@ public sealed class ObsTests : IDisposable
     }
 
     [Fact]
+    public async Task ObsSaysHowLoudTheMicrophoneIsBesideHowTheStreamGoes()
+    {
+        using var link = new ObsLink();
+        var heard = new List<double>();
+        link.Heard += heard.Add;
+        var first = link.NextAsync();
+        await using var obs = new NamedPipeClientStream(".", link.Name, PipeDirection.InOut, PipeOptions.Asynchronous);
+        await obs.ConnectAsync(TestContext.Current.CancellationToken);
+        await obs.WriteAsync("mic 50000\n0 0 0 0 0\nmic 0\nmic 100000\n1 0 10 0 1\n"u8.ToArray(), TestContext.Current.CancellationToken);
+        Assert.Equal(new Status(false, false, 0, 0, 0), await first);
+        Assert.Equal([0.5], heard);
+        Assert.Equal(new Status(true, false, 10, 0, 1), await link.NextAsync());
+        Assert.Equal([0.5, 0, 1], heard);
+    }
+
+    [Fact]
     public async Task AnotherGamesCursorShowsOrNot()
     {
         using var link = new ObsLink();

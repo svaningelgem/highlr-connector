@@ -9,14 +9,16 @@ namespace Highlr;
 /// The app's window: the Highlr site, logged in to the player's account, and what its Go live tab needs from this PC.
 ///
 /// The page and the app talk through the browser in the window (WebView2): each second the page hears how things are here
-/// (<see cref="State"/>); it says what to stream, when to stop and how loud the microphone goes (<see cref="Said"/>). The
-/// site itself hears when the stream goes over to another game: any page may be open then. Only a platform's login and a
-/// payment open in the player's browser; from a login it comes back here (<see cref="WayBack"/>).
+/// (<see cref="State"/>), and how loud the microphone is more often (<see cref="Level"/>); it says what to stream, when to stop
+/// and how loud the microphone goes (<see cref="Said"/>). The site itself hears when the stream goes over to another game: any
+/// page may be open then. Only a platform's login and a payment open in the player's browser; from a login it comes back here
+/// (<see cref="WayBack"/>).
 /// </summary>
 internal sealed class MainWindow : Form
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private static readonly HttpClient Http = new() { DefaultRequestHeaders = { { "User-Agent", "highlr-connector" } } };
+    private static readonly TimeSpan Attention = TimeSpan.FromSeconds(10);
 
     private readonly Site site;
     private readonly System.Windows.Forms.Timer second = new() { Interval = 1000 };
@@ -28,7 +30,8 @@ internal sealed class MainWindow : Form
     private List<Game> games = Library.Here.Games();
     private double percent;
     private string obsError = "", connecting = "";
-    private bool looking, away;
+    private bool looking, listening, away;
+    private (string Microphone, DateTime Until) listens; // to that one, so long, unless the page asks again
     private FormWindowState before;
 
     /// <summary>A window on that site.</summary>
@@ -37,6 +40,7 @@ internal sealed class MainWindow : Form
         this.site = site;
         streamer = new Streamer(obs, Desktop.Windows) { Follows = Follows, Discord = settings.Discord };
         streamer.Switched += async cast => await TellAsync(cast);
+        streamer.Heard += loudest => Tell(Level.Of(loudest));
         streamer.GameClosed += () =>
         {
             if (browser.Source?.AbsoluteUri != site.Live)
@@ -303,11 +307,34 @@ internal sealed class MainWindow : Form
                     Hardware.Microphones(), settings.Microphone, settings.Gain, streamer.Muted, settings.Quieter, settings.Quality, settings.FollowGame,
                     !settings.Discord ? "off" : streamer.HearsDiscord || windows.Exists(VoiceChat.IsDiscord) ? "on" : "missing", Voices, streamer.Now, streamer.Error);
             });
-            browser.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(state, Json));
+            Tell(state);
         }
         finally
         {
             looking = false;
+        }
+    }
+
+    /// <summary>Tells the page something, if it's one of the site's.</summary>
+    private void Tell<T>(T word)
+    {
+        if (browser.Source is { } page && site.Owns(page.AbsoluteUri))
+        {
+            browser.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(word, Json));
+        }
+    }
+
+    /// <summary>Tells the page how loud a microphone would be on a stream, until one starts, or the page asks no more.</summary>
+    private async Task ListenAsync(Microphone microphone)
+    {
+        listens = (microphone.Id, DateTime.UtcNow + Attention);
+        if (!listening)
+        {
+            listening = true;
+            await Ear.ListenAsync(
+                () => streamer.Now is null && DateTime.UtcNow < listens.Until ? listens.Microphone : null,
+                new Progress<double>(loudest => Tell(Level.Of(loudest, settings.Gain))));
+            listening = false;
         }
     }
 
@@ -346,6 +373,9 @@ internal sealed class MainWindow : Form
             case "mic" when Hardware.Microphones().Find(microphone => microphone.Id == said.Mic) is { } microphone:
                 Keep(settings with { Microphone = microphone.Id });
                 streamer.Change(cast => cast with { Microphone = microphone });
+                break;
+            case "listen":
+                await ListenAsync(Hardware.Microphones().Find(microphone => microphone.Id == said.Mic) ?? Microphone.Default);
                 break;
             case "gain":
                 Keep(settings with { Gain = said.Louder });
