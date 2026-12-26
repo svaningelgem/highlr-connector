@@ -6,8 +6,9 @@ Stream your game to your [Highlr](https://highlr.com) account. Open the app, log
 Highlr sends the stream on to YouTube and Twitch, and makes clips of your Fortnite games.
 
 Highlr.exe is one file: open it, there's nothing to set up. It puts itself in a folder of its own and in your Start menu, so you can delete the
-download. It brings its own [OBS Studio](https://obsproject.com), and it keeps itself up to date, so you download it once. Windows doesn't know it
-yet, so it may warn you the first time: choose More info, Run anyway.
+download. On your desktop too if you want: it asks once, and the ⚙ at the top right has it for later. It brings its own
+[OBS Studio](https://obsproject.com), and it keeps itself up to date, so you download it once. Windows doesn't know it yet, so it may warn you the
+first time: choose More info, Run anyway.
 
 - **Your account is the website**, shown in the app's window: your platforms, the thumbnails of your lives, your clips and your
   chat. How your stream is made is up to the website too, so most of what's new there needs no new app. Only a platform's own login
@@ -39,7 +40,7 @@ It needs Windows 10 (version 2004) or 11, 64-bit, and about 700 MB of disk space
 
 ## What it does on your PC
 
-Everything is in `%LOCALAPPDATA%\Highlr`; to remove the app, delete that folder, and Highlr in your Start menu.
+Everything is in `%LOCALAPPDATA%\Highlr`; to remove the app, delete that folder and the shortcuts to it, in your Start menu and on your desktop.
 
 | | |
 |---|---|
@@ -67,7 +68,7 @@ Highlr.exe --site https://example.com      # another server than highlr.com
 | | |
 |---|---|
 | `Program`, `Newest` | the start: the newest release's code, in the place of the one in Highlr.exe |
-| `Installed` | Highlr.exe in the app's folder and in the Start menu: the newest that was opened, in the place of any other |
+| `Installed`, `Shortcut` | Highlr.exe in the app's folder: the newest that was opened, in the place of any other; the shortcuts to it |
 | `MainWindow` | the window: the site in [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/), and what its pages can have done |
 | `Site` | which addresses are the site's, and the messages to and from its pages |
 | `Setup`, `Scene` | a stream as the page wants it; what OBS gets to hear of that, and what may be on a stream at all |
@@ -90,6 +91,7 @@ one with `window.chrome.webview.postMessage`:
 |---|---|
 | `{"type": "hello"}` | A page is there: the games are looked up again, and it gets a `state` at once. |
 | `{"type": "keep", "settings": {...}}` | Keeps the page's settings on this PC, instead of those before. Every `state` has them. |
+| `{"type": "shortcut", "place", "there"}` | Puts a shortcut to the app in that place (`there`: true), or takes it away: `desktop`, or `menu`, the Start menu. |
 | `{"type": "start", "server", "key", "setup", "away"}` | Streams that setup. The server has to be `rtmps://` on the site's own host, the key 32 hexadecimal digits. With `away` the app's window makes way for the game, which gets the focus. |
 | `{"type": "change", "setup"}` | Makes the stream that's on like that from now on, without a break: everything but the picture's size and frames per second. |
 | `{"type": "stop"}` | Stops the stream. |
@@ -124,12 +126,12 @@ A setup is all there is to a stream:
 The app tells the page this each second, and the site's server gets it from there, for the Go live tab in another browser:
 
 ```json
-{"type": "state", "version": "1.0.0", "can": ["hello", "keep", "listen", "start", "change", "stay", "stop"],
+{"type": "state", "version": "1.2.0", "can": ["hello", "keep", "shortcut", "listen", "start", "change", "stay", "stop"],
  "obs": {"ready": false, "percent": 43.4, "error": ""},
  "pc": {"windows": "10.0.19045.0", "cards": ["PCI\\VEN_10DE&DEV_2684"], "screens": [{"width": 2560, "height": 1440, "main": true}],
         "microphones": [{"name": "Windows' default microphone", "id": "default"}]},
  "games": [{"name": "Minecraft", "running": true, "known": true}], "front": "Minecraft",
- "programs": [{"name": "Discord", "there": true}], "voices": false, "kept": {}, "error": "",
+ "programs": [{"name": "Discord", "there": true}], "voices": false, "shortcuts": {"menu": true, "desktop": false}, "kept": {}, "error": "",
  "live": {"game": "Minecraft", "seconds": 12.5, "kbps": 12021, "dropped": 0, "frames": 750, "reconnecting": false, "closing": null, "trouble": ""}}
 ```
 

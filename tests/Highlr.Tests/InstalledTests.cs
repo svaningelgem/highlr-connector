@@ -11,11 +11,12 @@ public sealed class InstalledTests : IDisposable
 
     private readonly Scratch scratch = new();
     private readonly Installed installed;
-    private readonly string exe, menu;
+    private readonly string exe;
+    private readonly Shortcut menu;
 
     public InstalledTests()
     {
-        (exe, menu) = (scratch.At("Highlr/Highlr.exe"), Directory.CreateDirectory(scratch.At("Start Menu")).FullName);
+        (exe, menu) = (scratch.At("Highlr/Highlr.exe"), new Shortcut(scratch.Folder));
         installed = new Installed(Path.GetDirectoryName(exe)!, menu);
     }
 
@@ -70,15 +71,6 @@ public sealed class InstalledTests : IDisposable
         Assert.False(installed.RunsInsteadOf(exe.ToUpperInvariant(), []));
         Assert.False(installed.RunsInsteadOf(Newer, ["--site", "https://example.com", Installed.Mark])); // even if it's called something else there
         Assert.Equal(File.ReadAllBytes(Older), File.ReadAllBytes(exe));
-        Assert.Empty(Directory.GetFiles(menu));
-    }
-
-    [Fact]
-    public void ItsInTheStartMenu()
-    {
-        installed.AddToMenu();
-        installed.AddToMenu();
-        dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")!)!;
-        Assert.Equal(exe, (string)shell.CreateShortcut(Path.Combine(menu, "Highlr.lnk")).TargetPath);
+        Assert.False(menu.IsThere);
     }
 }

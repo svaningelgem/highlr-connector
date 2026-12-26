@@ -35,7 +35,7 @@ public static class Program
     {
         ApplicationConfiguration.Initialize();
         Application.SetColorMode(SystemColorMode.Dark);
-        var installed = new Installed(Home, Environment.GetFolderPath(Environment.SpecialFolder.Programs));
+        var installed = new Installed(Home, Shortcut.Places["menu"]);
         if (Published && installed.RunsInsteadOf(Environment.ProcessPath!, args))
         {
             return;

@@ -13,6 +13,9 @@ A copy is in the app's folder, always as `Highlr.exe`, and in the Start menu. Th
 - While the app is open its copy can't be replaced: a newer one that's opened says so.
 - When it can't be copied or started there, the one that was opened runs.
 
+A shortcut on the desktop is only there if the player wants one. The site asks once, and has a box to tick for later: the app makes
+the shortcut or takes it away (`shortcut`, 004).
+
 All of this is in the newest code (006), not in the part that's downloaded once: so it can change, and a Highlr.exe from before it
 does it too.
 
@@ -22,4 +25,4 @@ again, and opened.
 **Why.** It hardly ever changes, so there's one place for it and one link that stays right. A branch without a past keeps the
 repository small. A browser calls a second download `Highlr (1).exe`, and downloads get cleaned up: the copy keeps its name and its
 place, so the Start menu and the taskbar go on finding it. That takes no installer and no administrator. It's a copy, so nobody's
-download disappears.
+download disappears. Every program is in the Start menu; a desktop is its owner's.

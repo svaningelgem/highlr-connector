@@ -70,13 +70,14 @@ public sealed class SiteTests : IDisposable
     public void ThePageHearsWhatThisAppCanDo()
     {
         var pc = new Pc("10.0", [], [new(2560, 1440, true)], [new("Headset", "{a}")]);
-        var state = new State("1.0.0", ["start"], new(true, 100, ""), pc, [new("Fortnite", true, true)], "Fortnite", [new("Discord", false)], false, new() { ["gain"] = 3 }, null, "");
+        var state = new State("1.0.0", ["start"], new(true, 100, ""), pc, [new("Fortnite", true, true)], "Fortnite", [new("Discord", false)], false,
+            new Dictionary<string, bool> { ["menu"] = true, ["desktop"] = false }, new() { ["gain"] = 3 }, null, "");
         Assert.True(JsonNode.DeepEquals(
             JsonNode.Parse("""
                 {"type": "state", "version": "1.0.0", "can": ["start"], "obs": {"ready": true, "percent": 100, "error": ""},
                  "pc": {"windows": "10.0", "cards": [], "screens": [{"width": 2560, "height": 1440, "main": true}], "microphones": [{"name": "Headset", "id": "{a}"}]},
                  "games": [{"name": "Fortnite", "running": true, "known": true}], "front": "Fortnite", "programs": [{"name": "Discord", "there": false}],
-                 "voices": false, "kept": {"gain": 3}, "live": null, "error": ""}
+                 "voices": false, "shortcuts": {"menu": true, "desktop": false}, "kept": {"gain": 3}, "live": null, "error": ""}
                 """),
             JsonSerializer.SerializeToNode(state, MainWindow.Json)));
     }

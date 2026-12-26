@@ -64,6 +64,9 @@ internal sealed record Change(Setup Setup);
 /// <summary>What the page has the app keep for the next time.</summary>
 internal sealed record Keep(JsonObject Settings);
 
+/// <summary>A shortcut to the app in one of its <see cref="Shortcut.Places"/>: to be there, or gone from there.</summary>
+internal sealed record PutShortcut(string Place, bool There);
+
 /// <summary>A microphone to listen to, as it would be on a stream.</summary>
 internal sealed record Listen(Source Source);
 
@@ -74,11 +77,12 @@ internal sealed record Answer(long Id, string Error)
 }
 
 /// <summary>
-/// What the page hears each second: the app and what it can do, OBS, what's on this PC, what's kept here for the page, the stream, what went wrong.
+/// What the page hears each second: the app and what it can do, OBS, what's on this PC, where there's a shortcut to the app, what's kept here for the page,
+/// the stream, what went wrong.
 /// </summary>
 internal sealed record State(
     string Version, IReadOnlyCollection<string> Can, ObsState Obs, Pc Pc, IReadOnlyList<GameState> Games, string Front, IReadOnlyList<ProgramState> Programs, bool Voices,
-    JsonObject Kept, Live? Live, string Error)
+    IReadOnlyDictionary<string, bool> Shortcuts, JsonObject Kept, Live? Live, string Error)
 {
     public string Type => "state";
 }

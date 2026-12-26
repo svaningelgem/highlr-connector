@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Web.WebView2.Core;
@@ -50,6 +51,7 @@ internal sealed class MainWindow : Form
         {
             ["hello"] = _ => HelloAsync(),
             ["keep"] = asked => Done(() => Remember(Read<Keep>(asked).Settings)),
+            ["shortcut"] = asked => Done(() => Put(Read<PutShortcut>(asked))),
             ["listen"] = asked => ListenAsync(Read<Listen>(asked).Source),
             ["start"] = asked => StartAsync(Read<Start>(asked)),
             ["change"] = asked => Done(() => ChangeTo(Read<Change>(asked).Setup)),
@@ -329,6 +331,7 @@ internal sealed class MainWindow : Form
                     (from window in windows from game in games where game.Owns(window) select game.Name).FirstOrDefault(""),
                     [.. Scene.Programs.Select(program => new ProgramState(program.Key, windows.Any(program.Value) || streamer.Hears(program.Key)))],
                     Voices,
+                    Shortcut.Places.ToDictionary(place => place.Key, place => place.Value.IsThere),
                     kept,
                     streamer.Now,
                     streamer.Error);
@@ -359,7 +362,8 @@ internal sealed class MainWindow : Form
             asked = Read<Asked>(said);
             await (can.TryGetValue(asked.Type, out var how) ? how(said) : throw new ArgumentException($"this app can't \"{asked.Type}\""));
         }
-        catch (Exception e) when (e is JsonException or ArgumentException or InvalidOperationException or FormatException or IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e is JsonException or ArgumentException or InvalidOperationException or FormatException or IOException
+            or UnauthorizedAccessException or COMException)
         {
             error = e.Message;
         }
@@ -390,6 +394,23 @@ internal sealed class MainWindow : Form
     {
         Kept.Save(Program.Home, settings);
         kept = settings;
+    }
+
+    private static void Put(PutShortcut asked)
+    {
+        if (!Shortcut.Places.TryGetValue(asked.Place, out var shortcut))
+        {
+            throw new ArgumentException($"there's no place for a shortcut called \"{asked.Place}\"");
+        }
+
+        if (asked.There)
+        {
+            shortcut.LeadTo(Environment.ProcessPath!);
+        }
+        else
+        {
+            shortcut.Remove();
+        }
     }
 
     /// <summary>The game of a setup, one of this PC's.</summary>
