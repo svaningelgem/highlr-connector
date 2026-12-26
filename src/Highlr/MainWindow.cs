@@ -1,22 +1,27 @@
 using System.Diagnostics;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
 namespace Highlr;
 
 /// <summary>
-/// The app's window: the Highlr site, logged in to the player's account, and what its Go live tab needs from this PC.
+/// The app's window: the Highlr site, logged in to the player's account, and what its pages can have done on this PC.
 ///
-/// The page and the app talk through the browser in the window (WebView2): each second the page hears how things are here
-/// (<see cref="State"/>), and how loud the microphone is more often (<see cref="Level"/>); it says what to stream, when to stop
-/// and how loud the microphone goes (<see cref="Said"/>). The site itself hears when the stream goes over to another game: any
-/// page may be open then. Only a platform's login and a payment open in the player's browser; from a login it comes back here
-/// (<see cref="WayBack"/>).
+/// The site knows how a stream is best made, the app only what's here, and how it's done: a page asks for that by name (<see cref="can"/>), through the
+/// browser in the window (WebView2). It hears how things are each second (<see cref="State"/>), and how loud everything is more often
+/// (<see cref="Level"/>). The site itself hears when the stream goes over to another game: any page may be open then. Only a platform's login and a
+/// payment open in the player's browser; from a login it comes back here (<see cref="WayBack"/>).
 /// </summary>
 internal sealed class MainWindow : Form
 {
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    /// <summary>How the page and the app write what they say to each other.</summary>
+    internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    {
+        RespectNullableAnnotations = true, RespectRequiredConstructorParameters = true,
+    };
+
     private static readonly HttpClient Http = new() { DefaultRequestHeaders = { { "User-Agent", "highlr-connector" } } };
     private static readonly TimeSpan Attention = TimeSpan.FromSeconds(10);
 
@@ -25,20 +30,33 @@ internal sealed class MainWindow : Form
     private readonly ObsFolder obs = new(Program.Home, ObsBuild.Current);
     private readonly Streamer streamer;
     private readonly WayBack wayBack = new();
+    private readonly Dictionary<string, Func<JsonElement, Task>> can;
+    private readonly string version = typeof(MainWindow).Assembly.GetName().Version!.ToString(3);
+    private readonly List<string> cards = Hardware.GraphicsCards();
     private WebView2 browser = new();
-    private Settings settings = Settings.Load(Program.Home);
+    private JsonObject kept = Kept.Load(Program.Home);
     private List<Game> games = Library.Here.Games();
     private double percent;
     private string obsError = "", connecting = "";
     private bool looking, listening, away;
-    private (string Microphone, DateTime Until) listens; // to that one, so long, unless the page asks again
+    private (Source Source, DateTime Until) listens; // to that one, so long, unless the page asks again
     private FormWindowState before;
 
     /// <summary>A window on that site.</summary>
     public MainWindow(Site site)
     {
         this.site = site;
-        streamer = new Streamer(obs, Desktop.Windows) { Follows = Follows, Discord = settings.Discord };
+        can = new()
+        {
+            ["hello"] = _ => HelloAsync(),
+            ["keep"] = asked => Done(() => Remember(Read<Keep>(asked).Settings)),
+            ["listen"] = asked => ListenAsync(Read<Listen>(asked).Source),
+            ["start"] = asked => StartAsync(Read<Start>(asked)),
+            ["change"] = asked => Done(() => ChangeTo(Read<Change>(asked).Setup)),
+            ["stay"] = _ => Done(streamer!.KeepOn),
+            ["stop"] = _ => streamer!.StopAsync(),
+        };
+        streamer = new Streamer(obs, site, Desktop.Windows) { Follows = Follows };
         streamer.Switched += async cast => await TellAsync(cast);
         streamer.Heard += loudest => Tell(Level.Of(loudest));
         streamer.GameClosed += () =>
@@ -97,7 +115,7 @@ internal sealed class MainWindow : Form
         Controls.Add(browser);
         await browser.EnsureCoreWebView2Async(await CoreWebView2Environment.CreateAsync(userDataFolder: Path.Combine(Program.Home, "browser")));
         var core = browser.CoreWebView2;
-        core.Settings.UserAgent += $" HighlrApp/{typeof(MainWindow).Assembly.GetName().Version!.ToString(3)}";
+        core.Settings.UserAgent += $" HighlrApp/{version}";
         core.Settings.AreDevToolsEnabled = Debugger.IsAttached;
         core.Settings.IsStatusBarEnabled = false;
         core.ContainsFullScreenElementChanged += (_, _) => Fill(core.ContainsFullScreenElement);
@@ -129,7 +147,7 @@ internal sealed class MainWindow : Form
         {
             if (site.Owns(message.Source))
             {
-                await HearAsync(JsonSerializer.Deserialize<Said>(message.WebMessageAsJson, Json)!);
+                await HearAsync(message.WebMessageAsJson);
             }
         };
         core.ProcessFailed += async (_, failed) =>
@@ -265,9 +283,8 @@ internal sealed class MainWindow : Form
 
     private static bool Voices => VoiceChat.On(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData));
 
-    /// <summary>The game a window in front shows someone playing, if the stream goes over to it by itself: not to Minecraft with its voice chat on.</summary>
-    private Game? Follows(Window front) =>
-        settings.FollowGame && Library.Played(games, front) is { } game && !(game.Name == "Minecraft" && Voices) ? game : null;
+    /// <summary>The game a window in front shows someone playing, if the stream may go over to it by itself: not to Minecraft with its voice chat on.</summary>
+    private Game? Follows(Window front) => Library.Played(games, front) is { } game && !(game.Name == "Minecraft" && Voices) ? game : null;
 
     /// <summary>Tells the site which game the stream went over to; again until it heard it, or it's yet another one.</summary>
     private async Task TellAsync(Cast cast)
@@ -297,17 +314,23 @@ internal sealed class MainWindow : Form
         looking = true;
         try
         {
-            var state = await Task.Run(() =>
+            var screens = Screen.AllScreens.Select(screen => new ScreenState(screen.Bounds.Width, screen.Bounds.Height, screen.Primary)).ToList();
+            Tell(await Task.Run(() =>
             {
                 var windows = Desktop.Windows();
                 return new State(
+                    version,
+                    can.Keys,
                     new ObsState(obs.Ready, percent, obsError),
+                    new Pc(Environment.OSVersion.Version.ToString(), cards, screens, Hardware.Microphones()),
                     [.. games.Select(game => new GameState(game.Name, game.In(windows) is not null, Library.Known.Contains(game)))],
                     (from window in windows from game in games where game.Owns(window) select game.Name).FirstOrDefault(""),
-                    Hardware.Microphones(), settings.Microphone, settings.Gain, settings.Even, streamer.Muted, settings.Quieter, settings.Quality, settings.FollowGame,
-                    !settings.Discord ? "off" : streamer.HearsDiscord || windows.Exists(VoiceChat.IsDiscord) ? "on" : "missing", Voices, streamer.Now, streamer.Error);
-            });
-            Tell(state);
+                    [.. Scene.Programs.Select(program => new ProgramState(program.Key, windows.Any(program.Value) || streamer.Hears(program.Key)))],
+                    Voices,
+                    kept,
+                    streamer.Now,
+                    streamer.Error);
+            }));
         }
         finally
         {
@@ -324,87 +347,90 @@ internal sealed class MainWindow : Form
         }
     }
 
-    /// <summary>Tells the page how loud a microphone would be on a stream, until one starts, or the page asks no more.</summary>
-    private async Task ListenAsync(Microphone microphone)
+    /// <summary>Does what a page asks; with a number to it, the page hears whether that worked.</summary>
+    private async Task HearAsync(string message)
     {
-        listens = (microphone.Id, DateTime.UtcNow + Attention);
+        var (asked, error) = (new Asked(""), "");
+        try
+        {
+            var said = JsonDocument.Parse(message).RootElement;
+            asked = Read<Asked>(said);
+            await (can.TryGetValue(asked.Type, out var how) ? how(said) : throw new ArgumentException($"this app can't \"{asked.Type}\""));
+        }
+        catch (Exception e) when (e is JsonException or ArgumentException or InvalidOperationException or FormatException or IOException or UnauthorizedAccessException)
+        {
+            error = e.Message;
+        }
+
+        if (asked.Id is { } id)
+        {
+            Tell(new Answer(id, error));
+        }
+    }
+
+    /// <summary>What a page said, as that. JsonException when something's missing.</summary>
+    internal static T Read<T>(JsonElement said) => said.Deserialize<T>(Json) ?? throw new JsonException("nothing was said");
+
+    private static Task Done(Action act)
+    {
+        act();
+        return Task.CompletedTask;
+    }
+
+    /// <summary>A page is there: the games are looked up again, and it hears how things are.</summary>
+    private async Task HelloAsync()
+    {
+        games = await Task.Run(Library.Here.Games);
+        await LookAsync();
+    }
+
+    private void Remember(JsonObject settings)
+    {
+        Kept.Save(Program.Home, settings);
+        kept = settings;
+    }
+
+    /// <summary>The game of a setup, one of this PC's.</summary>
+    private Game GameOf(Setup setup) => games.Find(game => game.Name == setup.Game) ?? throw new ArgumentException($"there's no {setup.Game} on this PC");
+
+    private async Task StartAsync(Start asked)
+    {
+        try
+        {
+            if (!obs.Ready || !asked.IsFor(site))
+            {
+                throw new ArgumentException("Highlr can't stream that. Close it, open it again, and pick a game once more.");
+            }
+
+            var cast = new Cast(asked.Server, asked.Key, GameOf(asked.Setup), Scene.Checked(asked.Setup, site, Hardware.Microphones()));
+            await Task.WhenAll(streamer.StartAsync(cast, cards), asked.Away ? MakeWayAsync(cast.Game) : Task.CompletedTask);
+            Desktop.Release(); // OBS is there: it takes the focus while it starts, though it shows no window
+        }
+        catch (ArgumentException e)
+        {
+            streamer.Error = e.Message; // a page elsewhere sees that too
+            throw;
+        }
+
+        if (streamer.Error.Length > 0)
+        {
+            ComeUp(); // the game is in front by now, and the page says what went wrong
+        }
+    }
+
+    private void ChangeTo(Setup setup) => streamer.Change(GameOf(setup), Scene.Checked(setup, site, Hardware.Microphones()));
+
+    /// <summary>Tells the page how loud a microphone would be on a stream, until one starts, or the page asks no more.</summary>
+    private async Task ListenAsync(Source source)
+    {
+        listens = (Scene.Checked(source, site, Hardware.Microphones()), DateTime.UtcNow + Attention);
         if (!listening)
         {
             listening = true;
             await Ear.ListenAsync(
-                () => streamer.Now is null && DateTime.UtcNow < listens.Until ? listens.Microphone : null,
-                new Progress<double>(loudest => Tell(Level.Of(loudest, settings.Gain))),
-                () => settings.Even ? settings.Gain : null);
+                () => streamer.Now is null && DateTime.UtcNow < listens.Until ? listens.Source : null,
+                new Progress<double>(loudest => Tell(Level.Of(new Dictionary<string, double> { [listens.Source.Name] = loudest }))));
             listening = false;
         }
     }
-
-    private async Task HearAsync(Said said)
-    {
-        switch (said.Type)
-        {
-            case "hello":
-                games = await Task.Run(Library.Here.Games);
-                await LookAsync();
-                break;
-            case "live" when obs.Ready && said.For(site, games, Hardware.Microphones()) is { } cast:
-                Keep(settings with { Microphone = cast.Microphone.Id, Gain = cast.Gain });
-                cast = cast with { Quieter = settings.Quieter, Quality = settings.Quality, Even = settings.Even };
-                await Task.WhenAll(streamer.StartAsync(cast, Hardware.GraphicsCards()), MakeWayAsync(cast.Game));
-                Desktop.Release(); // OBS is there: it takes the focus while it starts, though it shows no window
-                if (streamer.Error.Length > 0)
-                {
-                    ComeUp(); // the game is in front by now, and the page says what went wrong
-                }
-
-                break;
-            case "live":
-                streamer.Error = "Highlr can't stream that. Close it, open it again, and pick a game once more.";
-                break;
-            case "game" when games.Find(game => game.Name == said.Game) is { } game:
-                streamer.SwitchTo(game);
-                break;
-            case "follow":
-                Keep(settings with { FollowGame = said.Follow });
-                break;
-            case "discord":
-                Keep(settings with { Discord = said.Discord });
-                streamer.Discord = said.Discord;
-                break;
-            case "mic" when Hardware.Microphones().Find(microphone => microphone.Id == said.Mic) is { } microphone:
-                Keep(settings with { Microphone = microphone.Id });
-                streamer.Change(cast => cast with { Microphone = microphone });
-                break;
-            case "listen":
-                await ListenAsync(Hardware.Microphones().Find(microphone => microphone.Id == said.Mic) ?? Microphone.Default);
-                break;
-            case "gain":
-                Keep(settings with { Gain = said.Louder });
-                streamer.Change(cast => cast with { Gain = said.Louder });
-                break;
-            case "even":
-                Keep(settings with { Even = said.Even });
-                streamer.Change(cast => cast with { Even = said.Even });
-                break;
-            case "muted":
-                streamer.Change(cast => cast with { Muted = said.Muted });
-                break;
-            case "quieter":
-                Keep(settings with { Quieter = said.Softer });
-                streamer.Change(cast => cast with { Quieter = said.Softer });
-                break;
-            case "quality":
-                Keep(settings with { Quality = said.Kbps });
-                streamer.Change(cast => cast with { Quality = said.Kbps });
-                break;
-            case "keep":
-                streamer.KeepOn();
-                break;
-            case "stop":
-                await streamer.StopAsync();
-                break;
-        }
-    }
-
-    private void Keep(Settings changed) => (settings = changed).Save(Program.Home);
 }

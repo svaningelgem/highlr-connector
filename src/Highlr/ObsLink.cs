@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.IO.Pipes;
 using System.Text;
+using System.Text.Json;
 
 namespace Highlr;
 
@@ -8,8 +9,8 @@ namespace Highlr;
 public sealed record Status(bool On, bool Reconnecting, long Bytes, long Dropped, long Frames);
 
 /// <summary>
-/// The line to an OBS: the app's script in it (highlr.lua) says how the stream goes twice a second, how loud the microphone is on it 20 times a
-/// second, and does what it's told.
+/// The line to an OBS: the app's script in it (highlr.lua) says how the stream goes twice a second, how loud everything on it is 20 times a second, and
+/// makes the scene what it's told.
 /// </summary>
 public sealed class ObsLink : IDisposable
 {
@@ -17,6 +18,7 @@ public sealed class ObsLink : IDisposable
 
     private readonly NamedPipeServerStream pipe;
     private readonly StreamReader hears;
+    private string scene = "";
 
     /// <summary>Opens it, for an OBS to come.</summary>
     public ObsLink()
@@ -26,8 +28,11 @@ public sealed class ObsLink : IDisposable
         hears = new StreamReader(pipe);
     }
 
-    /// <summary>The loudest sample the stream got of the microphone, 20 times a second: 1 is as loud as can be, 0 nothing, or muted.</summary>
-    public event Action<double>? Heard;
+    /// <summary>The loudest sample the stream got of each source, by its name, 20 times a second: 1 is as loud as can be, 0 nothing, or muted.</summary>
+    public event Action<Dictionary<string, double>>? Heard;
+
+    /// <summary>What OBS couldn't do of the last scene; "" when it could all.</summary>
+    public string Trouble { get; private set; } = "";
 
     /// <summary>The pipe's name, for the script.</summary>
     public string Name { get; } = $"highlr-{Guid.NewGuid():N}";
@@ -43,16 +48,23 @@ public sealed class ObsLink : IDisposable
                 await pipe.WaitForConnectionAsync(soon.Token);
             }
 
-            var line = await hears.ReadLineAsync(soon.Token);
-            for (; line?.Split(' ') is ["mic", var loudest]; line = await hears.ReadLineAsync(soon.Token))
+            while (await hears.ReadLineAsync(soon.Token) is { } line)
             {
-                Heard?.Invoke(double.Parse(loudest, CultureInfo.InvariantCulture) / 100_000);
+                switch (line.Split(' ', 2))
+                {
+                    case ["loud", var samples]:
+                        Heard?.Invoke(JsonSerializer.Deserialize<Dictionary<string, double>>(samples)!.ToDictionary(one => one.Key, one => one.Value / 100_000));
+                        break;
+                    case ["wrong", var what]:
+                        Trouble = what;
+                        break;
+                    default:
+                        var said = line.Split(' ').Select(part => long.Parse(part, CultureInfo.InvariantCulture)).ToArray();
+                        return said is [var on, var again, var bytes, var dropped, var frames] ? new Status(on == 1, again == 1, bytes, dropped, frames) : null;
+                }
             }
 
-            return line?.Split(' ') is [var on, var again, .. var counts]
-                && counts.Select(count => long.Parse(count, CultureInfo.InvariantCulture)).ToArray() is [var bytes, var dropped, var frames]
-                ? new Status(on == "1", again == "1", bytes, dropped, frames)
-                : null;
+            return null;
         }
         catch (OperationCanceledException e)
         {
@@ -63,56 +75,21 @@ public sealed class ObsLink : IDisposable
     /// <summary>Stops the stream.</summary>
     public Task StopAsync() => SayAsync("stop");
 
-    /// <summary>Makes the microphone louder by so many dB.</summary>
-    public Task LouderAsync(double gain) => SayAsync(string.Create(CultureInfo.InvariantCulture, $"gain {gain}"));
-
-    /// <summary>Has the stream sound and look as it's wanted now, instead of as it was.</summary>
-    public async Task ChangeAsync(Cast was, Cast now)
+    /// <summary>Has the scene as that says (<see cref="Scene.Of"/>), if it isn't already.</summary>
+    public async Task SceneAsync(string wanted)
     {
-        if (now.Muted != was.Muted)
+        if (wanted != scene)
         {
-            await SayAsync($"muted {(now.Muted ? 1 : 0)}");
-        }
-
-        if (now.Microphone != was.Microphone)
-        {
-            await SayAsync($"mic {now.Microphone.Id}");
-        }
-
-        if (now.Gain != was.Gain)
-        {
-            await LouderAsync(now.Gain);
-        }
-
-        if (now.Even != was.Even)
-        {
-            await SayAsync($"even {(now.Even ? Evener.Order : "")}");
-        }
-
-        if (now.Quieter != was.Quieter)
-        {
-            await SayAsync(string.Create(CultureInfo.InvariantCulture, $"quieter {now.Quieter}"));
-        }
-
-        if (now.Quality != was.Quality)
-        {
-            await SayAsync(string.Create(CultureInfo.InvariantCulture, $"quality {now.Quality}"));
+            (scene, Trouble) = (wanted, "");
+            await SayAsync($"scene {wanted}");
         }
     }
 
-    /// <summary>Has the mouse's cursor on the game's picture, or not.</summary>
-    public Task CursorAsync(bool shown) => SayAsync($"cursor {(shown ? 1 : 0)}");
-
-    /// <summary>Has it capture another window, and its sound.</summary>
-    public Task CaptureAsync(Window window) => SayAsync($"window {Line(window)}");
-
-    /// <summary>Has Discord's sound on the stream too, by its window; without one, not any more.</summary>
-    public Task DiscordAsync(Window? window) => SayAsync($"discord {(window is null ? "" : Line(window))}");
+    /// <summary>Has the video made at another quality (kbit/s) from now on.</summary>
+    public Task BitrateAsync(int kbps) => SayAsync(string.Create(CultureInfo.InvariantCulture, $"bitrate {kbps}"));
 
     /// <inheritdoc/>
     public void Dispose() => pipe.Dispose();
-
-    private static string Line(Window window) => window.ForObs.ReplaceLineEndings(" ");
 
     private async Task SayAsync(string line) => await pipe.WriteAsync(Encoding.UTF8.GetBytes(line + "\n"));
 }

@@ -11,22 +11,21 @@ internal static class Ear
     private static readonly TimeSpan Moment = TimeSpan.FromMilliseconds(50), Later = TimeSpan.FromSeconds(1);
 
     /// <summary>
-    /// Listens to the microphone `to` names, by its id, until it names none. What's told is the loudest sample of each moment: 1 is as loud as can
-    /// be, 0 is nothing, also from a microphone that can't be opened: it's unplugged, kept by another program, or shut off in Windows' settings.
-    /// `evens` says at which gain (dB) the voice is evened out, if it is.
+    /// Listens to a microphone, with the filters it would have on a stream, until there's none to listen to. What's told is the loudest sample of each
+    /// moment: 1 is as loud as can be, 0 is nothing, also from a microphone that can't be opened: it's unplugged, kept by another program, or shut off in
+    /// Windows' settings.
     /// </summary>
-    public static Task ListenAsync(Func<string?> to, IProgress<double> tells, Func<double?>? evens = null) => Task.Run(async () =>
+    public static Task ListenAsync(Func<Source?> to, IProgress<double> tells) => Task.Run(async () => // not on the window's thread: some take seconds to open
     {
-        // not on the window's thread: some take seconds to open
-        while (to() is { } id)
+        while (to() is { } source)
         {
             try
             {
-                using var microphone = new Open(id);
+                using var microphone = new Open(source.Device);
                 using var moments = new PeriodicTimer(Moment);
-                while (to() == id && await moments.WaitForNextTickAsync())
+                while (to() is { } now && now.Device == source.Device && await moments.WaitForNextTickAsync())
                 {
-                    tells.Report(microphone.Loudest(evens?.Invoke()));
+                    tells.Report(microphone.Loudest(now));
                 }
             }
             catch (Exception e) when (e is COMException or UnauthorizedAccessException or ArgumentException)
@@ -115,8 +114,9 @@ internal static class Ear
     {
         private readonly IAudioClient client;
         private readonly IAudioCaptureClient heard;
-        private readonly Evener evener;
-        private readonly int channels;
+        private readonly int channels, rate;
+        private Filter[] filters = [];
+        private Func<double, double> through = sample => sample;
 
         public Open(string id)
         {
@@ -125,18 +125,22 @@ internal static class Ear
             var device = devices.GetDevice(id == Microphone.Default.Id ? devices.GetDefaultAudioEndpoint(Capture, Calls).GetId() : id);
             client = (IAudioClient)device.Activate(typeof(IAudioClient).GUID, Anywhere, 0);
             var format = client.GetMixFormat(); // Windows' own for all programs: 32-bit floating point
-            channels = Marshal.ReadInt16(format, 2);
-            evener = new Evener(Marshal.ReadInt32(format, 4));
+            (channels, rate) = (Marshal.ReadInt16(format, 2), Marshal.ReadInt32(format, 4));
             client.Initialize(0, 0, Second, 0, format, 0);
             Marshal.FreeCoTaskMem(format);
             heard = (IAudioCaptureClient)client.GetService(typeof(IAudioCaptureClient).GUID);
             client.Start();
         }
 
-        /// <summary>The loudest sample since the last time: as it is, or evened out at that gain (dB), which is still to come on top then too.</summary>
-        public unsafe double Loudest(double? evened)
+        /// <summary>The loudest sample since the last time, through that source's filters.</summary>
+        public unsafe double Loudest(Source source)
         {
-            var (loudest, gain) = (0.0, Math.Pow(10, (evened ?? 0) / 20));
+            if (source.Filters != filters)
+            {
+                (filters, through) = (source.Filters, Loudness.Through(source.Filters, rate));
+            }
+
+            var loudest = 0.0;
             while (heard.GetNextPacketSize() > 0)
             {
                 heard.GetBuffer(out var samples, out var frames, out var flags, out _, out _);
@@ -149,7 +153,7 @@ internal static class Ear
                         sample = Math.Abs(one) > Math.Abs(sample) ? one : sample;
                     }
 
-                    loudest = Math.Max(loudest, Math.Abs(evened is null ? sample : evener.Next(sample * gain) / gain));
+                    loudest = Math.Max(loudest, Math.Abs(through(sample)));
                 }
 
                 heard.ReleaseBuffer(frames);

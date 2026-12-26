@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Xunit;
 
 namespace Highlr.Tests;
@@ -8,7 +9,6 @@ public sealed class SiteTests : IDisposable
 {
     private const string Key = "0123456789abcdef0123456789abcdef", Server = "rtmps://highlr.example:1936/live";
     private static readonly Site Site = new(new Uri("https://highlr.example"));
-    private static readonly Microphone Headset = new("Headset", "{0.0.1.00000000}.{a}");
     private readonly Scratch scratch = new();
 
     public void Dispose() => scratch.Dispose();
@@ -33,23 +33,15 @@ public sealed class SiteTests : IDisposable
     }
 
     [Fact]
-    public void AStreamIsWhatThePagePicked()
-    {
-        var said = new Said("live", Server, Key, "Minecraft", Headset.Id, 11.1);
-        var minecraft = Library.Known.Single(game => game.Name == "Minecraft");
-        Assert.Equal(new Cast(Server, Key, minecraft, Headset, 11.1), said.For(Site, Library.Known, [Microphone.Default, Headset]));
-        Assert.Equal(Microphone.Default, said.For(Site, Library.Known, [Microphone.Default])!.Microphone);
-        Assert.Equal(20, (said with { Gain = 400 }).For(Site, Library.Known, [])!.Gain);
-    }
+    public void AStreamGoesToTheSiteWithItsKey() => Assert.True(PageSays.Read<Start>(PageSays.Start).IsFor(Site));
 
     [Theory]
-    [InlineData("rtmp://highlr.example:1936/live", Key, "Minecraft")]
-    [InlineData("rtmps://elsewhere.org:1936/live", Key, "Minecraft")]
-    [InlineData("", Key, "Minecraft")]
-    [InlineData(Server, "key with\nmore", "Minecraft")]
-    [InlineData(Server, "", "Minecraft")]
-    [InlineData(Server, Key, "Not here")]
-    public void NothingElseIsStreamed(string server, string key, string game) => Assert.Null(new Said("live", server, key, game).For(Site, Library.Known, []));
+    [InlineData("rtmp://highlr.example:1936/live", Key)]
+    [InlineData("rtmps://elsewhere.org:1936/live", Key)]
+    [InlineData("", Key)]
+    [InlineData(Server, "key with\nmore")]
+    [InlineData(Server, "")]
+    public void NothingElseIsStreamed(string server, string key) => Assert.False((PageSays.Read<Start>(PageSays.Start) with { Server = server, Key = key }).IsFor(Site));
 
     [Fact]
     public async Task TheSiteHearsWhichGameTheStreamIsOf()
@@ -62,94 +54,31 @@ public sealed class SiteTests : IDisposable
     }
 
     [Fact]
-    public void AStreamFollowsToAnotherGameOnlyWhenToldTo()
+    public void WhatThePageKeepsIsThereTheNextTime()
     {
-        scratch.Write("home/settings.json", """{"Microphone": "{mic}", "Gain": 6}""");
-        Assert.Equal(new Settings("{mic}", 6, FollowGame: false), Settings.Load(scratch.At("home")));
-        new Settings(FollowGame: true).Save(scratch.At("home"));
-        Assert.True(Settings.Load(scratch.At("home")).FollowGame);
-    }
-
-    [Fact]
-    public void DiscordIsOnlyHeardWhenToldTo()
-    {
-        scratch.Write("home/settings.json", """{"Microphone": "{mic}", "Gain": 6, "FollowGame": true}""");
-        Assert.False(Settings.Load(scratch.At("home")).Discord);
-        new Settings(Discord: true).Save(scratch.At("home"));
-        Assert.True(Settings.Load(scratch.At("home")).Discord);
-        Assert.False(new Streamer(new ObsFolder(scratch.Folder, ObsBuild.Current), _ => []).Discord);
-    }
-
-    [Fact]
-    public void AVoiceIsEvenedOutUnlessToldNotTo()
-    {
-        scratch.Write("home/settings.json", """{"Microphone": "{mic}", "Gain": 6}""");
-        Assert.True(Settings.Load(scratch.At("home")).Even);
-        new Settings(Even: false).Save(scratch.At("home"));
-        Assert.False(Settings.Load(scratch.At("home")).Even);
-        Assert.True(JsonSerializer.Deserialize<Said>("""{"type": "even", "even": true}""", JsonSerializerOptions.Web)!.Even);
-    }
-
-    [Fact]
-    public void ThePageSetsTheSoundAndThePictureWithinReason()
-    {
-        var said = JsonSerializer.Deserialize<Said>("""{"type": "quality", "quality": 8000, "quieter": 12.5, "muted": true}""", JsonSerializerOptions.Web)!;
-        Assert.Equal((8000, 12.5, true), (said.Kbps, said.Softer, said.Muted));
-        Assert.Equal((2500, 0), ((said with { Quality = 0 }).Kbps, (said with { Quieter = -9 }).Softer));
-        Assert.Equal((20000, 30), ((said with { Quality = 900000 }).Kbps, (said with { Quieter = 99 }).Softer));
-    }
-
-    [Theory]
-    [InlineData(1, 0, -6)]
-    [InlineData(0.1, 0, -20)]
-    [InlineData(0.1, 6, -14)]
-    [InlineData(0.1, -7.5, -27.5)]
-    [InlineData(0.4, 20, -6)]
-    [InlineData(0, 20, -100)]
-    [InlineData(double.NaN, 0, -100)]
-    public void HowLoudTheMicrophoneWouldBeOnAStream(double loudest, double gain, double db) => Assert.Equal(new Level(db), Level.Of(loudest, gain));
-
-    [Fact]
-    public void ThePageHearsHowLoudTheMicrophoneIs()
-    {
-        Assert.Equal("""{"db":-20,"type":"level"}""", JsonSerializer.Serialize(Level.Of(0.1), JsonSerializerOptions.Web));
-        Assert.Equal((-7.5, -20, 20), (new Said("gain", Gain: -7.5).Louder, new Said("gain", Gain: -99).Louder, new Said("gain", Gain: 99).Louder));
-    }
-
-    [Fact]
-    public async Task AMicrophoneThatIsNotThereIsSilentUntilNobodyListens()
-    {
-        var (asked, told) = (0, new Told());
-        await Ear.ListenAsync(() => asked++ < 1 ? "{0.0.1.00000000}.{not there}" : null, told);
-        Assert.Equal([0], told.Heard);
-    }
-
-    [Fact]
-    public void ThePictureIsAtItsBestAndTheGameAsLoudAsItIsUntilToldOtherwise()
-    {
-        scratch.Write("home/settings.json", """{"Microphone": "{mic}", "Gain": 6, "FollowGame": true, "Discord": true}""");
-        var settings = Settings.Load(scratch.At("home"));
-        Assert.Equal((12000, 0), (settings.Quality, settings.Quieter));
-        (settings with { Quality = 8000, Quieter = 5 }).Save(scratch.At("home"));
-        Assert.Equal(settings with { Quality = 8000, Quieter = 5 }, Settings.Load(scratch.At("home")));
-        Assert.False(new Streamer(new ObsFolder(scratch.Folder, ObsBuild.Current), _ => []).Muted);
-    }
-
-    [Fact]
-    public void WhatWasUsedLastIsRemembered()
-    {
-        Assert.Equal(new Settings(), Settings.Load(scratch.At("home")));
-        new Settings(Headset.Id, 6).Save(scratch.At("home"));
-        Assert.Equal(new Settings(Headset.Id, 6), Settings.Load(scratch.At("home")));
+        Assert.Empty(Kept.Load(scratch.At("home")));
+        Kept.Save(scratch.At("home"), PageSays.Read<Keep>("""{"type": "keep", "settings": {"mic": "{a}", "gain": -3.5, "more": {"even": true}}}""").Settings);
+        Assert.Equal("""{"mic":"{a}","gain":-3.5,"more":{"even":true}}""", Kept.Load(scratch.At("home")).ToJsonString());
+        Assert.Throws<ArgumentException>(() => Kept.Save(scratch.At("home"), new() { ["a"] = new string('x', 1 << 17) }));
         scratch.Write("home/settings.json", "{ half a fi");
-        Assert.Equal(new Settings(), Settings.Load(scratch.At("home")));
+        Assert.Empty(Kept.Load(scratch.At("home")));
+        scratch.Write("home/settings.json", "[1]");
+        Assert.Empty(Kept.Load(scratch.At("home")));
     }
 
-    private sealed class Told : IProgress<double>
+    [Fact]
+    public void ThePageHearsWhatThisAppCanDo()
     {
-        public List<double> Heard { get; } = [];
-
-        public void Report(double value) => Heard.Add(value);
+        var pc = new Pc("10.0", [], [new(2560, 1440, true)], [new("Headset", "{a}")]);
+        var state = new State("1.0.0", ["start"], new(true, 100, ""), pc, [new("Fortnite", true, true)], "Fortnite", [new("Discord", false)], false, new() { ["gain"] = 3 }, null, "");
+        Assert.True(JsonNode.DeepEquals(
+            JsonNode.Parse("""
+                {"type": "state", "version": "1.0.0", "can": ["start"], "obs": {"ready": true, "percent": 100, "error": ""},
+                 "pc": {"windows": "10.0", "cards": [], "screens": [{"width": 2560, "height": 1440, "main": true}], "microphones": [{"name": "Headset", "id": "{a}"}]},
+                 "games": [{"name": "Fortnite", "running": true, "known": true}], "front": "Fortnite", "programs": [{"name": "Discord", "there": false}],
+                 "voices": false, "kept": {"gain": 3}, "live": null, "error": ""}
+                """),
+            JsonSerializer.SerializeToNode(state, MainWindow.Json)));
     }
 
     private sealed class Hears : HttpMessageHandler

@@ -6,10 +6,13 @@ public sealed class FollowerTests
 {
     private static readonly Game One = new("One", "one.exe"), Two = new("Two", "two.exe"), Three = new("Three", "three.exe");
     private readonly Follower follower = new(window => new[] { One, Two, Three }.FirstOrDefault(game => game.Owns(window)));
+    private double seconds = 5;
 
     /// <summary>That many looks, with these programs' windows, the first one in front: each time the game to go over to, "" for none.</summary>
     private string[] Looks(int times, Game now, params string[] programs) =>
-        [.. Enumerable.Range(0, times).Select(_ => follower.Look(now, [.. programs.Select((exe, at) => new Window(at, at, exe, "Any", "A window", 1, Front: at == 0))])?.Name ?? "")];
+        [.. Enumerable.Range(0, times).Select(_ => follower.Look(now, Open(programs), seconds)?.Name ?? "")];
+
+    private static Window[] Open(string[] programs) => [.. programs.Select((exe, at) => new Window(at, at, exe, "Any", "A window", 1, Front: at == 0))];
 
     [Fact]
     public void AnotherGameInFrontForAWhileIsGoneOverTo()
@@ -18,6 +21,16 @@ public sealed class FollowerTests
         Assert.Equal(["", "", "", "", "", "", "", "", "", "Two"], Looks(10, One, "two.exe", "one.exe"));
         Assert.All(Looks(20, Two, "two.exe", "one.exe"), name => Assert.Equal("", name));
         Assert.Equal("One", Looks(10, Two, "one.exe", "two.exe")[^1]);
+    }
+
+    [Fact]
+    public void AfterAsLongAsThePageSaysOrNever()
+    {
+        Looks(1, One, "one.exe");
+        seconds = 1;
+        Assert.Equal(["", "Two"], Looks(2, One, "two.exe"));
+        seconds = 0;
+        Assert.DoesNotContain("Two", Looks(20, One, "two.exe"));
     }
 
     [Fact]

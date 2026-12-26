@@ -1,14 +1,16 @@
+using System.Globalization;
 using System.IO.Compression;
 using System.IO.Pipes;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Xunit;
 
 namespace Highlr.Tests;
 
 public sealed class ObsTests : IDisposable
 {
-    private static readonly Cast Cast = new("rtmps://highlr.example:1936/live", "0123456789abcdef0123456789abcdef", Library.Known[1], new Microphone("Headset", "{mic}"), 6);
+    private static readonly Cast Cast = new("rtmps://highlr.example:1936/live", PageSays.Key, Library.Known[1], PageSays.Setup);
     private readonly Scratch scratch = new();
 
     public void Dispose() => scratch.Dispose();
@@ -56,7 +58,7 @@ public sealed class ObsTests : IDisposable
 
         var service = Read(@"basic\profiles\Highlr\service.json").GetProperty("settings");
         Assert.Equal((Cast.Server, Cast.Key), (service.GetProperty("server").GetString(), service.GetProperty("key").GetString()));
-        Assert.Equal(12000, Read(@"basic\profiles\Highlr\streamEncoder.json").GetProperty("bitrate").GetInt32());
+        Assert.Equal(8000, Read(@"basic\profiles\Highlr\streamEncoder.json").GetProperty("bitrate").GetInt32());
         Assert.Contains("Encoder=obs_x264", File.ReadAllLines(Path.Combine(config, @"basic\profiles\Highlr\basic.ini")));
         Assert.Contains("ProfileDir=Highlr", File.ReadAllLines(Path.Combine(config, "user.ini")));
         Assert.False(Directory.Exists(Path.Combine(config, ".sentinel")));
@@ -65,74 +67,21 @@ public sealed class ObsTests : IDisposable
         Assert.Equal("a-pipe", script.GetProperty("settings").GetProperty("pipe").GetString());
         Assert.Contains("function script_load", File.ReadAllText(script.GetProperty("path").GetString()!));
 
-        var sources = Read(@"basic\scenes\Highlr.json").GetProperty("sources").EnumerateArray().ToDictionary(source => source.GetProperty("name").GetString()!);
-        Assert.Equal(["Highlr", "Game", "Game sound", "Mic"], sources.Keys);
-        Assert.Equal("Minecraft:GLFW30:javaw.exe", sources["Game"].GetProperty("settings").GetProperty("window").GetString());
-        Assert.Equal("Minecraft:GLFW30:javaw.exe", sources["Game sound"].GetProperty("settings").GetProperty("window").GetString());
-        Assert.Equal("{mic}", sources["Mic"].GetProperty("settings").GetProperty("device_id").GetString());
-        Assert.Equal(6, sources["Mic"].GetProperty("filters")[0].GetProperty("settings").GetProperty("db").GetDouble());
-        Assert.Equal(
-            sources.Values.Skip(1).Select(source => source.GetProperty("uuid").GetString()),
-            sources["Highlr"].GetProperty("settings").GetProperty("items").EnumerateArray().Select(item => item.GetProperty("source_uuid").GetString()));
+        // the scene is empty: the script fills it with what it's told
+        var scene = Assert.Single(Read(@"basic\scenes\Highlr.json").GetProperty("sources").EnumerateArray());
+        Assert.Equal(("Highlr", "scene", 0), (scene.GetProperty("name").GetString(), scene.GetProperty("id").GetString(), scene.GetProperty("settings").GetProperty("items").GetArrayLength()));
     }
 
     [Fact]
-    public void AStreamBeginsTheWayTheLastOneWasSet()
+    public void TheVideoIsMadeAsThePageSays()
     {
-        ObsSettings.Write(scratch.Folder, Cast with { Quieter = 12.5, Quality = 8000 }, Encoder.For([]).Single(), "a-pipe");
-        JsonElement Read(string path) => JsonDocument.Parse(File.ReadAllText(Path.Combine(scratch.At("config/obs-studio/basic"), path))).RootElement;
-        Assert.Equal(8000, Read(@"profiles\Highlr\streamEncoder.json").GetProperty("bitrate").GetInt32());
-        var sources = Read(@"scenes\Highlr.json").GetProperty("sources").EnumerateArray().ToDictionary(source => source.GetProperty("name").GetString()!);
-        Assert.Equal(-12.5, sources["Game sound"].GetProperty("filters")[0].GetProperty("settings").GetProperty("db").GetDouble());
-    }
-
-    [Fact]
-    public void AVoiceThatIsTooLoudIsHeldBackAfterItsGain()
-    {
-        ObsSettings.Write(scratch.Folder, Cast, Encoder.For([]).Single(), "a-pipe");
-        var scene = JsonDocument.Parse(File.ReadAllText(scratch.At("config/obs-studio/basic/scenes/Highlr.json"))).RootElement;
-        var microphone = scene.GetProperty("sources").EnumerateArray().Single(source => source.GetProperty("name").GetString() == "Mic");
-        Assert.Equal(["gain_filter", "limiter_filter"], microphone.GetProperty("filters").EnumerateArray().Select(filter => filter.GetProperty("id").GetString()));
-    }
-
-    [Fact]
-    public void AVoiceIsEvenedOutBetweenItsGainAndWhatHoldsItBack()
-    {
-        ObsSettings.Write(scratch.Folder, Cast with { Even = true }, Encoder.For([]).Single(), "a-pipe");
-        var scene = JsonDocument.Parse(File.ReadAllText(scratch.At("config/obs-studio/basic/scenes/Highlr.json"))).RootElement;
-        var filters = scene.GetProperty("sources").EnumerateArray().Single(source => source.GetProperty("name").GetString() == "Mic").GetProperty("filters").EnumerateArray().ToList();
-        Assert.Equal(
-            ["gain_filter", "expander_filter", "upward_compressor_filter", "compressor_filter", "limiter_filter"],
-            filters.Select(filter => filter.GetProperty("id").GetString()));
-        Assert.Equal(filters.Count, filters.Select(filter => filter.GetProperty("uuid").GetString()).Distinct().Count());
-        Assert.Equal(
-            Evener.Order,
-            string.Join(' ', filters[1..^1].Select(filter => $"{filter.GetProperty("name")} {filter.GetProperty("id")} {filter.GetProperty("settings").GetRawText()}")));
-    }
-
-    [Theory]
-    [InlineData(-19, 6.8)] // talking, all in one tone
-    [InlineData(-39, 16.3)] // a whisper
-    [InlineData(0, -10.7)] // a scream
-    [InlineData(-57, -12.5)] // a room's noise
-    public void AWhisperGoesUpAScreamGoesDown(double peak, double change)
-    {
-        var (evener, loudest) = (new Evener(48000), 0.0);
-        for (var n = 0; n < 48000; n++)
-        {
-            var sample = evener.Next(Math.Pow(10, peak / 20) * Math.Sin(2 * Math.PI * 440 * n / 48000));
-            loudest = n < 40000 ? 0 : Math.Max(loudest, Math.Abs(sample)); // it takes a moment
-        }
-
-        Assert.InRange((20 * Math.Log10(loudest)) - peak, change - 0.5, change + 0.5);
-    }
-
-    [Fact]
-    public async Task AnInstalledGameHasNoWindowToCaptureUntilItShows()
-    {
-        ObsSettings.Write(scratch.Folder, Cast with { Game = new Game("One", Folder: @"D:\One") }, Encoder.For([]).Single(), "a-pipe");
-        var scene = await File.ReadAllTextAsync(scratch.At("config/obs-studio/basic/scenes/Highlr.json"), TestContext.Current.CancellationToken);
-        Assert.Contains("\"window\":\"\"", scene);
+        var picture = new Picture(1280, 720, 30, 4500) { Encoders = new() { ["obs_x264"] = PageSays.Read<JsonObject>("""{"preset": "faster", "bf": 2}"""), ["another"] = [] } };
+        ObsSettings.Write(scratch.Folder, Cast with { Setup = Cast.Setup with { Picture = picture } }, Encoder.For([]).Single(), "a-pipe");
+        var profile = scratch.At("config/obs-studio/basic/profiles/Highlr");
+        Assert.Empty(new[] { "BaseCX=1280", "BaseCY=720", "OutputCX=1280", "OutputCY=720", "FPSType=1", "FPSInt=30" }.Except(File.ReadAllLines(Path.Combine(profile, "basic.ini"))));
+        var encoder = JsonDocument.Parse(File.ReadAllText(Path.Combine(profile, "streamEncoder.json"))).RootElement;
+        Assert.Equal(("faster", 2, 4500), (encoder.GetProperty("preset").GetString(), encoder.GetProperty("bf").GetInt32(), encoder.GetProperty("bitrate").GetInt32()));
+        Assert.Equal("CBR", encoder.GetProperty("rate_control").GetString());
     }
 
     [Fact]
@@ -149,106 +98,45 @@ public sealed class ObsTests : IDisposable
         Assert.Equal(new Status(false, false, 0, 0, 0), await first);
         Assert.Equal(new Status(true, true, 5_000_000_000, 2, 600), await link.NextAsync());
 
-        await link.LouderAsync(11.5);
-        await link.CaptureAsync(new Window(1, 2, @"C:\one.exe", "Any", "One:\nstop", 0));
+        await link.SceneAsync("""{"sources":[]}""");
+        await link.SceneAsync("""{"sources":[]}"""); // it's like that already
+        await link.SceneAsync("""{"sources":[1]}""");
+        await link.BitrateAsync(8000);
         await link.StopAsync();
-        Assert.Equal("gain 11.5", await hears.ReadLineAsync(token));
-        Assert.Equal("window One#3A stop:Any:one.exe", await hears.ReadLineAsync(token));
-        Assert.Equal("stop", await hears.ReadLineAsync(token));
+        foreach (var order in new[] { """scene {"sources":[]}""", """scene {"sources":[1]}""", "bitrate 8000", "stop" })
+        {
+            Assert.Equal(order, await hears.ReadLineAsync(token));
+        }
 
         await obs.DisposeAsync();
         Assert.Null(await link.NextAsync());
     }
 
     [Fact]
-    public async Task ObsSaysHowLoudTheMicrophoneIsBesideHowTheStreamGoes()
+    public async Task ObsSaysHowLoudEverythingIsAndWhatItCouldNotDoBetweenTheRest()
     {
         using var link = new ObsLink();
-        var heard = new List<double>();
-        link.Heard += heard.Add;
+        var heard = new List<string>();
+        link.Heard += loudest => heard.Add(string.Join(" ", loudest.Select(one => string.Create(CultureInfo.InvariantCulture, $"{one.Key}={one.Value}"))));
         var first = link.NextAsync();
         await using var obs = new NamedPipeClientStream(".", link.Name, PipeDirection.InOut, PipeOptions.Asynchronous);
         await obs.ConnectAsync(TestContext.Current.CancellationToken);
-        await obs.WriteAsync("mic 50000\n0 0 0 0 0\nmic 0\nmic 100000\n1 0 10 0 1\n"u8.ToArray(), TestContext.Current.CancellationToken);
+        await obs.WriteAsync(
+            "loud {\"Mic\":50000,\"Game sound\":1}\n0 0 0 0 0\nloud {}\nwrong OBS has no nvidia_audiofx_filter here\nloud {\"Mic\":100000}\n1 0 10 0 1\n"u8.ToArray(), TestContext.Current.CancellationToken);
         Assert.Equal(new Status(false, false, 0, 0, 0), await first);
-        Assert.Equal([0.5], heard);
+        Assert.Equal(["Mic=0.5 Game sound=1E-05"], heard);
         Assert.Equal(new Status(true, false, 10, 0, 1), await link.NextAsync());
-        Assert.Equal([0.5, 0, 1], heard);
-    }
-
-    [Fact]
-    public async Task AnotherGamesCursorShowsOrNot()
-    {
-        using var link = new ObsLink();
-        var first = link.NextAsync();
-        await using var obs = new NamedPipeClientStream(".", link.Name, PipeDirection.InOut, PipeOptions.Asynchronous);
-        await obs.ConnectAsync(TestContext.Current.CancellationToken);
-        await obs.WriteAsync("1 0 0 0 0\n"u8.ToArray(), TestContext.Current.CancellationToken);
-        await first;
-        await link.CursorAsync(true);
-        await link.CursorAsync(false);
-        using var hears = new StreamReader(obs);
-        Assert.Equal("cursor 1", await hears.ReadLineAsync(TestContext.Current.CancellationToken));
-        Assert.Equal("cursor 0", await hears.ReadLineAsync(TestContext.Current.CancellationToken));
-    }
-
-    [Fact]
-    public async Task DiscordIsHeardOrNot()
-    {
-        using var link = new ObsLink();
-        var first = link.NextAsync();
-        await using var obs = new NamedPipeClientStream(".", link.Name, PipeDirection.InOut, PipeOptions.Asynchronous);
-        await obs.ConnectAsync(TestContext.Current.CancellationToken);
-        await obs.WriteAsync("1 0 0 0 0\n"u8.ToArray(), TestContext.Current.CancellationToken);
-        await first;
-        await link.DiscordAsync(new Window(1, 2, @"C:\Discord\Discord.exe", "Chrome_WidgetWin_1", "#general | Friends", 0));
-        await link.DiscordAsync(null);
-        using var hears = new StreamReader(obs);
-        Assert.Equal("discord #22general | Friends:Chrome_WidgetWin_1:Discord.exe", await hears.ReadLineAsync(TestContext.Current.CancellationToken));
-        Assert.Equal("discord ", await hears.ReadLineAsync(TestContext.Current.CancellationToken));
-    }
-
-    [Fact]
-    public async Task ObsHearsWhatIsSetAnotherWayDuringTheStream()
-    {
-        using var link = new ObsLink();
-        var first = link.NextAsync();
-        await using var obs = new NamedPipeClientStream(".", link.Name, PipeDirection.InOut, PipeOptions.Asynchronous);
-        await obs.ConnectAsync(TestContext.Current.CancellationToken);
-        await obs.WriteAsync("1 0 0 0 0\n"u8.ToArray(), TestContext.Current.CancellationToken);
-        await first;
-        var other = Cast with { Muted = true, Microphone = Microphone.Default, Gain = 2.5, Quieter = 12.5, Quality = 8000 };
-        await link.ChangeAsync(Cast, other);
-        await link.ChangeAsync(other, other with { Game = Library.Known[0] });
-        await link.ChangeAsync(other, other with { Muted = false });
-        await link.StopAsync();
-        using var hears = new StreamReader(obs);
-        foreach (var order in new[] { "muted 1", "mic default", "gain 2.5", "quieter 12.5", "quality 8000", "muted 0", "stop" })
-        {
-            Assert.Equal(order, await hears.ReadLineAsync(TestContext.Current.CancellationToken));
-        }
-    }
-
-    [Fact]
-    public async Task AVoiceIsEvenedOutOrNotDuringTheStream()
-    {
-        using var link = new ObsLink();
-        var first = link.NextAsync();
-        await using var obs = new NamedPipeClientStream(".", link.Name, PipeDirection.InOut, PipeOptions.Asynchronous);
-        await obs.ConnectAsync(TestContext.Current.CancellationToken);
-        await obs.WriteAsync("1 0 0 0 0\n"u8.ToArray(), TestContext.Current.CancellationToken);
-        await first;
-        await link.ChangeAsync(Cast, Cast with { Even = true });
-        await link.ChangeAsync(Cast with { Even = true }, Cast);
-        using var hears = new StreamReader(obs);
-        Assert.Equal($"even {Evener.Order}", await hears.ReadLineAsync(TestContext.Current.CancellationToken));
-        Assert.Equal("even ", await hears.ReadLineAsync(TestContext.Current.CancellationToken));
+        Assert.Equal(["Mic=0.5 Game sound=1E-05", "", "Mic=1"], heard);
+        Assert.Equal("OBS has no nvidia_audiofx_filter here", link.Trouble);
+        await link.SceneAsync("{}");
+        Assert.Equal("", link.Trouble);
     }
 
     [Fact]
     public async Task ASecondObsIsNotStarted()
     {
-        var streamer = new Streamer(new ObsFolder(scratch.Folder, ObsBuild.Current), _ => [new Window(1, 2, @"C:\Program Files\obs-studio\bin\64bit\obs64.exe", "Qt", "OBS", 0)]);
+        var streamer = new Streamer(
+            new ObsFolder(scratch.Folder, ObsBuild.Current), PageSays.Site, _ => [new Window(1, 2, @"C:\Program Files\obs-studio\bin\64bit\obs64.exe", "Qt", "OBS", 0)]);
         await streamer.StartAsync(Cast, []);
         Assert.Null(streamer.Now);
         Assert.Contains("Another OBS is open", streamer.Error);

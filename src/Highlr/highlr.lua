@@ -1,10 +1,10 @@
--- The app's hand in its OBS: twice a second it says how the stream goes, and does what the app asked meanwhile; 20 times a second it says how
--- loud the microphone is on the stream.
+-- The app's hand in its OBS: it makes the scene as the app wants it, and says how the stream goes (twice a second) and how loud everything on it is
+-- (20 times a second).
 --
 -- Over a pipe: OBS's own remote control listens on the network, and Windows' firewall would ask the player about that.
 -- It runs while OBS makes the picture, so it never waits: only what's in the pipe already is read.
 
-local obs, ffi = obslua, require("ffi")
+local obs, ffi, bit = obslua, require("ffi"), require("bit")
 
 ffi.cdef [[
   void *CreateFileA(const char *name, uint32_t access, uint32_t share, void *security, uint32_t create, uint32_t flags, void *template);
@@ -22,11 +22,19 @@ ffi.cdef [[
 
 local READ_WRITE, EXISTING = 0xC0000000, 3
 local STEREO, SAMPLES = 2, 1024
+local TOP_LEFT = 5
+local MOMENT = 0.0495 -- seconds: three frames of 60 a second
+
 local libobs = ffi.load("obs")
-local audio, loudest, frames = ffi.new("audio_mix"), 0, 0
+local audio = ffi.new("audio_mix")
 local count = ffi.new("uint32_t[1]")
+local text, number, yes = obs.obs_data_get_string, obs.obs_data_get_double, obs.obs_data_get_bool
 local pipe
-local quality, times -- the picture's quality asked for during the stream (kbit/s), and how often OBS is still to hear it
+local half = "" -- a line that isn't all there yet
+local wanted -- a scene that's still to be made
+local there = {} -- what's in the scene, by its name: its kind, how it's set, its filters, and how loud it was since that was said last
+local passed = 0 -- seconds since then
+local bitrate, times -- what's asked for during the stream (kbit/s), and how often OBS is still to hear it
 
 local function say(line)
   ffi.C.WriteFile(pipe, line .. "\n", #line + 1, count, nil)
@@ -42,95 +50,241 @@ local function heard()
   return ffi.string(buffer, count[0])
 end
 
--- a source's settings changed, or its filter's
-local function change(name, filter, set, key, value)
-  local source = obs.obs_get_source_by_name(name)
-  local target = filter and obs.obs_source_get_filter_by_name(source, filter) or source
-  local settings = obs.obs_data_create()
-  set(settings, key, value)
-  obs.obs_source_update(target, settings)
-  obs.obs_data_release(settings)
-  if filter then
-    obs.obs_source_release(target)
+-- does it with each thing in a list, its settings beside it
+local function each(data, list, act)
+  local all = obs.obs_data_get_array(data, list)
+  for i = 0, obs.obs_data_array_count(all) - 1 do
+    local one = obs.obs_data_array_item(all, i)
+    local settings = obs.obs_data_get_obj(one, "settings")
+    act(one, settings)
+    obs.obs_data_release(settings)
+    obs.obs_data_release(one)
   end
-  obs.obs_source_release(source)
+  obs.obs_data_array_release(all)
+end
+
+-- the newest OBS has of a kind; nil, and said, when it has none: some filters need more on the PC
+local function newest(kind)
+  local id = obs.obs_get_latest_input_type_id(kind)
+  if id == nil then
+    say("wrong OBS has no " .. kind .. " here")
+  end
+  return id
+end
+
+local function unfilter(source, name)
+  local old = obs.obs_source_get_filter_by_name(source, name)
+  if old ~= nil then
+    obs.obs_source_filter_remove(source, old)
+    obs.obs_source_release(old)
+  end
+end
+
+-- a source's filters as they're wanted: what's new is made, what's set another way changed, the rest goes
+local function filter(source, was, one)
+  local now, order = {}, {}
+  each(one, "filters", function(filter, settings)
+    local name, kind, set, before = text(filter, "name"), text(filter, "kind"), obs.obs_data_get_json(settings), was[text(filter, "name")]
+    local mine
+    if before and before.kind == kind then
+      mine = obs.obs_source_get_filter_by_name(source, name)
+      if before.set ~= set then
+        obs.obs_source_reset_settings(mine, settings)
+      end
+    else
+      unfilter(source, name)
+      local id = newest(kind)
+      if id == nil then
+        return
+      end
+      mine = obs.obs_source_create_private(id, name, settings)
+      obs.obs_source_filter_add(source, mine)
+    end
+    now[name] = {kind = kind, set = set}
+    order[#order + 1] = mine
+  end)
+  for name in pairs(was) do
+    if not now[name] then
+      unfilter(source, name)
+    end
+  end
+  for i = #order, 1, -1 do -- OBS counts them from the last one
+    obs.obs_source_filter_set_index(source, order[i], #order - i)
+    obs.obs_source_release(order[i])
+  end
+  return now
+end
+
+-- the names of what's in the scene, from the back to the front
+local function names(scene)
+  local items, all = obs.obs_scene_enum_items(scene), {}
+  for i, item in ipairs(items) do
+    all[i] = obs.obs_source_get_name(obs.obs_sceneitem_get_source(item))
+  end
+  obs.sceneitem_list_release(items)
+  return all
+end
+
+-- what's in another place than it should be comes back in front, one after the other. Not moved: OBS's window hangs over that while it's still taking
+-- in what's new
+local function sort(scene, order)
+  local is, right = names(scene), true
+  for i, name in ipairs(order) do
+    right = right and is[i] == name
+    if not right then
+      local source = obs.obs_get_source_by_name(name)
+      obs.obs_sceneitem_remove(obs.obs_scene_find_source(scene, name))
+      obs.obs_scene_add(scene, source)
+      obs.obs_source_release(source)
+    end
+  end
+end
+
+local function place(scene, one)
+  local item = obs.obs_scene_find_source(scene, text(one, "name"))
+  if item == nil then
+    return
+  end
+  local where, at, size = obs.obs_data_get_obj(one, "place"), obs.vec2(), obs.vec2()
+  at.x, at.y, size.x, size.y = number(where, "x"), number(where, "y"), number(where, "width"), number(where, "height")
+  obs.obs_data_release(where)
+  obs.obs_sceneitem_set_alignment(item, TOP_LEFT)
+  obs.obs_sceneitem_set_pos(item, at)
+  obs.obs_sceneitem_set_bounds_type(item, obs.OBS_BOUNDS_SCALE_INNER)
+  obs.obs_sceneitem_set_bounds(item, size)
+  obs.obs_sceneitem_set_scale_filter(item, obs.OBS_SCALE_LANCZOS)
+end
+
+local function drop(scene, name)
+  local item = obs.obs_scene_find_source(scene, name)
+  if item ~= nil then
+    obs.obs_sceneitem_remove(item)
+  end
+end
+
+-- the scene as it's wanted, in the same way: what was there already goes on without a break
+local function make(shown, json)
+  local scene, data, now, order = obs.obs_scene_from_source(shown), obs.obs_data_create_from_json(json), {}, {}
+  each(data, "sources", function(one, settings)
+    local name, kind, set, was = text(one, "name"), text(one, "kind"), obs.obs_data_get_json(settings), there[text(one, "name")]
+    local source
+    if was and was.kind == kind then
+      source = obs.obs_get_source_by_name(name)
+      if was.set ~= set then
+        obs.obs_source_reset_settings(source, settings)
+      end
+    else
+      drop(scene, name)
+      local id = newest(kind)
+      if id == nil then
+        return
+      end
+      source, was = obs.obs_source_create(id, name, settings, nil), {filters = {}}
+      obs.obs_scene_add(scene, source)
+    end
+    obs.obs_source_set_muted(source, yes(one, "muted"))
+    obs.obs_source_set_volume(source, 10 ^ (number(one, "volume") / 20))
+    obs.obs_source_set_sync_offset(source, number(one, "delay") * 1000000 + 1) -- from 0, OBS does nothing with another one
+    obs.obs_source_set_flags(source, yes(one, "mono") and obs.OBS_SOURCE_FLAG_FORCE_MONO or 0)
+    now[name] = {
+      kind = kind, set = set, filters = filter(source, was.filters, one), loudest = 0,
+      heard = bit.band(obs.obs_source_get_output_flags(source), obs.OBS_SOURCE_AUDIO) ~= 0,
+    }
+    obs.obs_source_release(source)
+    order[#order + 1] = name
+  end)
+  for name in pairs(there) do
+    if not now[name] then
+      drop(scene, name)
+    end
+  end
+  there = now
+  sort(scene, order)
+  each(data, "sources", function(one)
+    place(scene, one)
+  end)
+  obs.obs_data_release(data)
 end
 
 local orders = {
   stop = function()
     obs.obs_frontend_streaming_stop()
   end,
-  gain = function(db)
-    change("Mic", "Gain", obs.obs_data_set_double, "db", tonumber(db))
+  scene = function(json)
+    wanted = json
   end,
-  quieter = function(db)
-    change("Game sound", "Gain", obs.obs_data_set_double, "db", -tonumber(db))
-  end,
-  mic = function(id)
-    change("Mic", nil, obs.obs_data_set_string, "device_id", id)
-  end,
-  muted = function(yes)
-    local source = obs.obs_get_source_by_name("Mic")
-    obs.obs_source_set_muted(source, yes == "1")
-    obs.obs_source_release(source)
-  end,
-  -- what evens out the voice: only there while it's wanted, between its gain and what holds it back
-  even = function(filters)
-    local mic = obs.obs_get_source_by_name("Mic")
-    for _, name in ipairs({"Room", "Whisper", "Scream"}) do
-      local filter = obs.obs_source_get_filter_by_name(mic, name)
-      if filter ~= nil then
-        obs.obs_source_filter_remove(mic, filter)
-        obs.obs_source_release(filter)
-      end
-    end
-    for name, kind, set in filters:gmatch("(%a+) ([%a_]+) (%b{})") do
-      local settings = obs.obs_data_create_from_json(set)
-      local filter = obs.obs_source_create_private(kind, name, settings)
-      obs.obs_source_filter_add(mic, filter)
-      obs.obs_source_filter_set_order(mic, filter, obs.OBS_ORDER_MOVE_UP) -- a new one comes last
-      obs.obs_source_release(filter)
-      obs.obs_data_release(settings)
-    end
-    obs.obs_source_release(mic)
-  end,
-  quality = function(kbps)
-    quality, times = tonumber(kbps), 2 -- AMD's encoder lets the first time go by
-  end,
-  cursor = function(shown)
-    change("Game", nil, obs.obs_data_set_bool, "capture_cursor", shown == "1")
-  end,
-  window = function(window)
-    change("Game", nil, obs.obs_data_set_string, "window", window)
-    change("Game sound", nil, obs.obs_data_set_string, "window", window)
-  end,
-  -- it's only there while it's wanted: what isn't in the scene can't be heard
-  discord = function(window)
-    local shown = obs.obs_frontend_get_current_scene()
-    local scene = obs.obs_scene_from_source(shown)
-    local there = obs.obs_scene_find_source(scene, "Discord")
-    if there ~= nil then
-      obs.obs_sceneitem_remove(there)
-    end
-    if window ~= "" then
-      local settings = obs.obs_data_create()
-      obs.obs_data_set_string(settings, "window", window)
-      obs.obs_data_set_int(settings, "priority", 2) -- by its program
-      local source = obs.obs_source_create("wasapi_process_output_capture", "Discord", settings, nil)
-      obs.obs_scene_add(scene, source)
-      obs.obs_source_release(source)
-      obs.obs_data_release(settings)
-    end
-    obs.obs_source_release(shown)
+  bitrate = function(kbps)
+    bitrate, times = tonumber(kbps), 2 -- AMD's encoder lets the first time go by
   end,
 }
 
--- OBS lowers the quality by itself while the line can't keep up, then goes back to the one the stream began with: not over what was asked since
+local function try(act, about)
+  local fine, why = pcall(act, about)
+  if not fine then
+    say("wrong " .. tostring(why):gsub("%s+", " "))
+  end
+end
+
+local function obey()
+  half = half .. heard()
+  local lines = half:match("^.*\n")
+  if lines then
+    half = half:sub(#lines + 1)
+    for order, about in lines:gmatch("(%a+) ?([^\n]*)\n") do
+      try(orders[order], about)
+    end
+  end
+  local shown = wanted and obs.obs_frontend_get_current_scene()
+  if shown then -- there's none until OBS is all there
+    local json = wanted
+    wanted = nil
+    try(function() make(shown, json) end)
+    obs.obs_source_release(shown)
+  end
+end
+
+-- its loudest sample since the last time. With every frame, so none of the sound is missed: it comes in pieces that last longer
+local function listen(name, one)
+  local source = libobs.obs_get_source_by_name(name)
+  if source ~= nil then
+    if not (libobs.obs_source_audio_pending(source) or libobs.obs_source_muted(source)) then
+      libobs.obs_source_get_audio_mix(source, audio)
+      for channel = 0, STEREO - 1 do
+        local samples = audio.samples[0][channel]
+        for i = 0, SAMPLES - 1 do
+          one.loudest = math.max(one.loudest, math.abs(samples[i]))
+        end
+      end
+    end
+    libobs.obs_source_release(source)
+  end
+end
+
+function script_tick(seconds)
+  obey()
+  passed = passed + seconds
+  local all, now = {}, passed >= MOMENT
+  for name, one in pairs(there) do
+    if one.heard then
+      listen(name, one)
+      if now then -- in hundred thousandths of what's as loud as can be
+        all[#all + 1] = string.format('"%s":%d', name, one.loudest * 100000)
+        one.loudest = 0
+      end
+    end
+  end
+  if now then
+    say("loud {" .. table.concat(all, ",") .. "}")
+    passed = 0
+  end
+end
+
+-- OBS lowers the bitrate by itself while the line can't keep up, then goes back to the one the stream began with: not over what was asked since
 local function keep(output)
   local encoder = obs.obs_output_get_video_encoder(output)
   local settings = obs.obs_encoder_get_settings(encoder)
-  if times > 0 or obs.obs_data_get_int(settings, "bitrate") > quality then
-    obs.obs_data_set_int(settings, "bitrate", quality)
+  if times > 0 or obs.obs_data_get_int(settings, "bitrate") > bitrate then
+    obs.obs_data_set_int(settings, "bitrate", bitrate)
     obs.obs_encoder_update(encoder, settings)
     times = times - 1
   end
@@ -144,35 +298,10 @@ local function tick()
     say(string.format("%d %d %.0f %d %d",
       obs.obs_output_active(output) and 1 or 0, obs.obs_output_reconnecting(output) and 1 or 0,
       obs.obs_output_get_total_bytes(output), obs.obs_output_get_frames_dropped(output), obs.obs_output_get_total_frames(output)))
-    if quality then
+    if bitrate then
       keep(output)
     end
     obs.obs_output_release(output)
-  end
-  for order, about in heard():gmatch("(%a+) ?([^\n]*)\n") do
-    orders[order](about)
-  end
-end
-
--- with every frame, so none of the sound is missed: it comes in pieces that last longer. Said in hundred thousandths of what's as loud as can be
-function script_tick()
-  local mic = libobs.obs_get_source_by_name("Mic")
-  if mic ~= nil then
-    if not (libobs.obs_source_audio_pending(mic) or libobs.obs_source_muted(mic)) then
-      libobs.obs_source_get_audio_mix(mic, audio)
-      for channel = 0, STEREO - 1 do
-        local samples = audio.samples[0][channel]
-        for i = 0, SAMPLES - 1 do
-          loudest = math.max(loudest, math.abs(samples[i]))
-        end
-      end
-    end
-    libobs.obs_source_release(mic)
-  end
-  frames = frames + 1
-  if frames == 3 then
-    say(string.format("mic %d", loudest * 100000))
-    loudest, frames = 0, 0
   end
 end
 

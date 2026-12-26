@@ -1,17 +1,7 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace Highlr;
-
-/// <summary>
-/// What to stream and where to: the server and stream key, the microphone and how much louder it goes, how much quieter the game does (dB), the
-/// picture's quality (kbit/s), whether the voice is evened out (<see cref="Evener"/>). All but where it goes can change during the stream.
-/// </summary>
-public sealed record Cast(
-    string Server, string Key, Game Game, Microphone Microphone, double Gain, double Quieter = 0, int Quality = Cast.Best, bool Muted = false, bool Even = false)
-{
-    /// <summary>What YouTube asks for 1080p at 60.</summary>
-    public const int Best = 12000;
-}
 
 /// <summary>What makes the video, as OBS names it, and its settings.</summary>
 public sealed record Encoder(string Id, Dictionary<string, object> Settings)
@@ -45,16 +35,13 @@ public sealed record Encoder(string Id, Dictionary<string, object> Settings)
 }
 
 /// <summary>
-/// OBS's own files, written before each start: one profile (1080p at 60, the server), one scene (the game's window and
-/// sound, and the microphone: nothing else of this PC), the app's script. In its folder: it runs as a portable one.
+/// OBS's own files, written before each start: one profile (the picture, the server) and an empty scene with the app's script, which fills it (<see cref="Scene"/>).
+/// In its folder: it runs as a portable one.
 /// </summary>
 public static class ObsSettings
 {
     /// <summary>The profile's, the scene's and its collection's name.</summary>
     public const string Name = "Highlr";
-
-    private const int ByProgram = 2; // how OBS matches a window: by its program
-    private const int Width = 1920, Height = 1080;
 
     /// <summary>Writes them into OBS's folder, with the pipe the script talks over.</summary>
     public static void Write(string obs, Cast cast, Encoder encoder, string pipe)
@@ -63,18 +50,23 @@ public static class ObsSettings
         var profile = Directory.CreateDirectory(Path.Combine(config, "basic", "profiles", Name)).FullName;
         var scenes = Directory.CreateDirectory(Path.Combine(config, "basic", "scenes")).FullName;
         var script = Path.Combine(config, "highlr.lua");
+        var picture = cast.Setup.Picture;
+        var (width, height) = ($"{picture.Width}", $"{picture.Height}");
         WriteIni(Path.Combine(profile, "basic.ini"), new()
         {
             ["General"] = new() { ["Name"] = Name },
             ["Output"] = new() { ["Mode"] = "Advanced", ["DynamicBitrate"] = "true", ["Reconnect"] = "true", ["RetryDelay"] = "3", ["MaxRetries"] = "25" },
             ["AdvOut"] = new() { ["Encoder"] = encoder.Id, ["TrackIndex"] = "1", ["Track1Bitrate"] = "160" },
-            ["Video"] = new()
-            {
-                ["BaseCX"] = $"{Width}", ["BaseCY"] = $"{Height}", ["OutputCX"] = $"{Width}", ["OutputCY"] = $"{Height}", ["FPSType"] = "0", ["FPSCommon"] = "60",
-            },
+            ["Video"] = new() { ["BaseCX"] = width, ["BaseCY"] = height, ["OutputCX"] = width, ["OutputCY"] = height, ["FPSType"] = "1", ["FPSInt"] = $"{picture.Fps}" },
             ["Audio"] = new() { ["SampleRate"] = "48000", ["ChannelSetup"] = "Stereo" },
         });
-        WriteJson(Path.Combine(profile, "streamEncoder.json"), new Dictionary<string, object>(encoder.Settings) { ["bitrate"] = cast.Quality });
+        var settings = new Dictionary<string, object>(encoder.Settings) { ["bitrate"] = picture.Kbps };
+        foreach (var (name, value) in picture.Encoders.GetValueOrDefault(encoder.Id, new JsonObject()))
+        {
+            settings[name] = value!;
+        }
+
+        WriteJson(Path.Combine(profile, "streamEncoder.json"), settings);
         WriteJson(Path.Combine(profile, "service.json"), new { type = "rtmp_custom", settings = new { server = cast.Server, key = cast.Key, use_auth = false } });
         using (var ours = typeof(ObsSettings).Assembly.GetManifestResourceStream("highlr.lua")!)
         using (var file = File.Create(script))
@@ -82,7 +74,20 @@ public static class ObsSettings
             ours.CopyTo(file);
         }
 
-        WriteJson(Path.Combine(scenes, $"{Name}.json"), Collection(cast, script.Replace('\\', '/'), pipe));
+        WriteJson(Path.Combine(scenes, $"{Name}.json"), new
+        {
+            name = Name, current_scene = Name, current_program_scene = Name, scene_order = new[] { new { name = Name } },
+            sources = new[]
+            {
+                new
+                {
+                    id = "scene", versioned_id = "scene", name = Name, uuid = "6f1a2b3c-0000-4000-8000-000000000001",
+                    settings = new { id_counter = 0, items = Array.Empty<object>() },
+                },
+            },
+            modules = new Dictionary<string, object> { ["scripts-tool"] = new[] { new { path = script.Replace('\\', '/'), settings = new { pipe } } } },
+            resolution = new { x = picture.Width, y = picture.Height }, current_transition = "Fade", transition_duration = 300, version = 2,
+        });
         // FirstRun: there was one, so no wizard
         WriteIni(Path.Combine(config, "user.ini"), new()
         {
@@ -96,46 +101,6 @@ public static class ObsSettings
             Directory.Delete(Path.Combine(config, ".sentinel"), true);
         }
     }
-
-    private static object Collection(Cast cast, string script, string pipe)
-    {
-        // the names are the script's too; no window while an installed game isn't there yet: the script gets it
-        const string picture = "Game", sound = "Game sound", microphone = "Mic", gain = "Gain";
-        var window = cast.Game.Exe.Length > 0 ? new Window(0, 0, cast.Game.Exe, cast.Game.WindowClass, cast.Game.Name, 0).ForObs : "";
-        object[] parts =
-        [
-            Source(2, "game_capture", picture, new()
-            {
-                ["window"] = window, ["priority"] = ByProgram, ["capture_mode"] = "window", ["capture_cursor"] = cast.Game.Cursor, ["capture_overlays"] = false,
-            }),
-            Source(3, "wasapi_process_output_capture", sound, new() { ["window"] = window, ["priority"] = ByProgram }, Gain(5, -cast.Quieter)),
-            Source(
-                4, "wasapi_input_capture", microphone, new() { ["device_id"] = cast.Microphone.Id },
-                [
-                    Gain(6, cast.Gain),
-                    .. (cast.Even ? Evener.Filters : []).Select((filter, n) => Source(8 + n, filter.Kind, filter.Name, filter.Settings)),
-                    Source(7, "limiter_filter", "Limiter", new() { ["threshold"] = Level.Most }), // a voice that's too loud is held back, not cut off
-                ]),
-        ];
-        object Gain(int number, double db) => Source(number, "gain_filter", gain, new() { ["db"] = db });
-        var items = new[] { (2, picture), (3, sound), (4, microphone) }.Select(part => new
-        {
-            id = part.Item1, name = part.Item2, source_uuid = Uuid(part.Item1), visible = true, align = 5, bounds_type = 2, bounds_align = 0,
-            bounds = new { x = Width, y = Height }, pos = new { x = 0, y = 0 }, scale = new { x = 1, y = 1 }, scale_filter = "lanczos",
-        });
-        return new
-        {
-            name = Name, current_scene = Name, current_program_scene = Name, scene_order = new[] { new { name = Name } },
-            sources = parts.Prepend(Source(1, "scene", Name, new() { ["id_counter"] = 4, ["items"] = items })),
-            modules = new Dictionary<string, object> { ["scripts-tool"] = new[] { new { path = script, settings = new { pipe } } } },
-            resolution = new { x = Width, y = Height }, current_transition = "Fade", transition_duration = 300, version = 2,
-        };
-    }
-
-    private static object Source(int number, string kind, string name, Dictionary<string, object> settings, params object[] filters) =>
-        new { id = kind, versioned_id = kind, name, uuid = Uuid(number), settings, filters };
-
-    private static string Uuid(int number) => $"6f1a2b3c-0000-4000-8000-{number:D12}";
 
     private static void WriteIni(string path, Dictionary<string, Dictionary<string, string>> sections) =>
         File.WriteAllLines(path, sections.SelectMany(section => section.Value.Select(entry => $"{entry.Key}={entry.Value}").Prepend($"[{section.Key}]").Append("")));

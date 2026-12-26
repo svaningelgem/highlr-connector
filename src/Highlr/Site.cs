@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
 namespace Highlr;
@@ -5,6 +6,10 @@ namespace Highlr;
 /// <summary>The Highlr site the app is a window on.</summary>
 public sealed record Site(Uri Address)
 {
+    /// <summary>One of its pages, by the path to it. ArgumentException when that leads elsewhere.</summary>
+    public string At(string path) =>
+        new Uri(Address, path).AbsoluteUri is var page && Owns(page) ? page : throw new ArgumentException($"{path} isn't one of the site's pages");
+
     /// <summary>Its Go live tab.</summary>
     public string Live => new Uri(Address, "/live").AbsoluteUri;
 
@@ -40,67 +45,68 @@ public sealed record Site(Uri Address)
     public bool Takes(string server) => Uri.TryCreate(server, UriKind.Absolute, out var there) && (there.Scheme, there.Host) == ("rtmps", Address.Host);
 }
 
-/// <summary>
-/// What a page says to the app: hello; live, with where to and what; another game; whether to follow the player to one, or to have Discord heard; another
-/// microphone, muted or not, its gain, its voice evened out or not; listen how loud it is; the game quieter; the picture's quality; go on without the game
-/// that was closed; stop.
-/// </summary>
-internal sealed partial record Said(
-    string Type, string Server = "", string Key = "", string Game = "", string Mic = "", double Gain = 0, bool Follow = false, bool Discord = false,
-    bool Muted = false, bool Even = false, double Quieter = 0, int Quality = Cast.Best)
+/// <summary>What a page asks for, by the name it does that with (<see cref="MainWindow"/>), and with a number when it wants an answer.</summary>
+internal sealed record Asked(string Type, long? Id = null);
+
+/// <summary>A stream that's asked for: where to, how it's made, and whether the app makes way for the game.</summary>
+internal sealed partial record Start(string Server, string Key, Setup Setup, bool Away = false)
 {
-    /// <summary>The gain asked for, within reason (dB).</summary>
-    public double Louder => Math.Clamp(Gain, -20, 20);
+    /// <summary>Whether it goes to the site, with a stream key.</summary>
+    public bool IsFor(Site site) => site.Takes(Server) && StreamKey().IsMatch(Key);
 
-    /// <summary>How much quieter the game is to be, within reason (dB).</summary>
-    public double Softer => Math.Clamp(Quieter, 0, 30);
-
-    /// <summary>The picture's quality asked for, within reason (kbit/s).</summary>
-    public int Kbps => Math.Clamp(Quality, 2500, 20000);
-
-    /// <summary>The stream it asks for: one of this PC's games, to the site's own server; null when it's anything else.</summary>
-    public Cast? For(Site site, IEnumerable<Game> games, IEnumerable<Microphone> microphones) =>
-        site.Takes(Server) && StreamKey().IsMatch(Key) && games.FirstOrDefault(game => game.Name == Game) is { } picked
-            ? new Cast(Server, Key, picked, microphones.FirstOrDefault(microphone => microphone.Id == Mic) ?? Microphone.Default, Louder)
-            : null;
-
-    [GeneratedRegex("^[0-9a-f]{32}$")]
+    [GeneratedRegex(@"^[0-9a-f]{32}\z")]
     private static partial Regex StreamKey();
 }
 
+/// <summary>Another way to make the stream that's on.</summary>
+internal sealed record Change(Setup Setup);
+
+/// <summary>What the page has the app keep for the next time.</summary>
+internal sealed record Keep(JsonObject Settings);
+
+/// <summary>A microphone to listen to, as it would be on a stream.</summary>
+internal sealed record Listen(Source Source);
+
+/// <summary>What became of what a page asked with a number: "" when it was done, else why not.</summary>
+internal sealed record Answer(long Id, string Error)
+{
+    public string Type => "answer";
+}
+
 /// <summary>
-/// What the page hears each second: OBS, the PC's games (and the one in front, or last there) and microphones, how the sound and the picture are set,
-/// whether Discord is heard (on, off, or missing: it shows no window), the stream, what went wrong.
+/// What the page hears each second: the app and what it can do, OBS, what's on this PC, what's kept here for the page, the stream, what went wrong.
 /// </summary>
 internal sealed record State(
-    ObsState Obs, IReadOnlyList<GameState> Games, string Front, IReadOnlyList<Microphone> Mics, string Mic, double Gain, bool Even, bool Muted, double Quieter, int Quality,
-    bool Follow, string Discord, bool Voices, Live? Live, string Error)
+    string Version, IReadOnlyCollection<string> Can, ObsState Obs, Pc Pc, IReadOnlyList<GameState> Games, string Front, IReadOnlyList<ProgramState> Programs, bool Voices,
+    JsonObject Kept, Live? Live, string Error)
 {
-    /// <summary>What it is, for the page.</summary>
     public string Type => "state";
 }
 
 /// <summary>
-/// How loud the microphone was a moment ago (dB: 0 is as loud as can be, -100 nothing at all), on the stream, or as it would be there: the page hears it
-/// 20 times a second while there's one, or while it asks for it.
+/// How loud everything was a moment ago, by its name (dB: 0 is as loud as can be, -100 nothing at all): on the stream, 20 times a second while there's one, or
+/// of a microphone as it would be there, while the page asks for that.
 /// </summary>
-internal sealed record Level(double Db)
+internal sealed record Level(IReadOnlyDictionary<string, double> Db)
 {
-    /// <summary>What a voice is held back to on the stream, however loud it comes in (dB).</summary>
-    public const double Most = -6;
-
-    /// <summary>What it is, for the page.</summary>
     public string Type => "level";
 
-    /// <summary>The level by the loudest sample, 1 being as loud as can be.</summary>
-    public static Level Of(double loudest) => new(Math.Round(20 * Math.Log10(loudest > 1e-5 ? loudest : 1e-5), 1));
-
-    /// <summary>The level by the microphone's own loudest sample, as it would be on a stream: louder by its gain (dB), and held back.</summary>
-    public static Level Of(double loudest, double gain) => new(Math.Min(Of(loudest * Math.Pow(10, gain / 20)).Db, Most));
+    /// <summary>The levels by the loudest samples, 1 being as loud as can be.</summary>
+    public static Level Of(IReadOnlyDictionary<string, double> loudest) =>
+        new(loudest.ToDictionary(one => one.Key, one => Math.Round(20 * Math.Log10(one.Value > 1e-5 ? one.Value : 1e-5), 1)));
 }
 
 /// <summary>OBS: there, or how far its download is, or why it isn't.</summary>
 internal sealed record ObsState(bool Ready, double Percent, string Error);
 
+/// <summary>This PC: its Windows, its graphics cards as Windows numbers them, its screens, its microphones.</summary>
+internal sealed record Pc(string Windows, IReadOnlyList<string> Cards, IReadOnlyList<ScreenState> Screens, IReadOnlyList<Microphone> Microphones);
+
+/// <summary>A screen, in pixels, and whether it's the one Windows starts on.</summary>
+internal sealed record ScreenState(int Width, int Height, bool Main);
+
 /// <summary>A game to offer: whether it runs, and whether everybody's list has it.</summary>
 internal sealed record GameState(string Name, bool Running, bool Known);
+
+/// <summary>A program that can be heard on a stream too: whether it's there for that. It takes a window, once.</summary>
+internal sealed record ProgramState(string Name, bool There);
