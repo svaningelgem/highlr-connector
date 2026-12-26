@@ -26,6 +26,27 @@ public sealed class DesktopTests : IDisposable
         Assert.True(new Rectangle(newX, newY, newWide, newHigh) == there, $"{how}: {there}");
     }
 
+    /// <summary>The game has the one screen, so the app gets all of the other, however big it was.</summary>
+    [Theory]
+    [InlineData(FormWindowState.Normal)]
+    [InlineData(FormWindowState.Maximized)]
+    public void AWindowThatMakesWayFillsTheOtherScreen(FormWindowState was)
+    {
+        var (now, there) = (FormWindowState.Minimized, false);
+        var desktop = new Thread(() =>
+        {
+            var area = Screen.PrimaryScreen!.WorkingArea;
+            using var app = new Form { StartPosition = FormStartPosition.Manual, Bounds = new Rectangle(area.X + 40, area.Y + 30, 500, 400), WindowState = was };
+            app.Show();
+            Desktop.Move(app, area, area);
+            (now, there) = (app.WindowState, app.Bounds.Contains(area) && area.Contains(app.RestoreBounds));
+        });
+        desktop.SetApartmentState(ApartmentState.STA);
+        desktop.Start();
+        Assert.True(desktop.Join(TimeSpan.FromSeconds(30)));
+        Assert.Equal((FormWindowState.Maximized, true), (now, there));
+    }
+
     /// <summary>A real click in a real page, and another program's window: Windows gives the focus only to who's in use.</summary>
     [Theory]
     [InlineData("Normal")]

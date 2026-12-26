@@ -228,11 +228,7 @@ internal sealed class MainWindow : Form
             return;
         }
 
-        var was = WindowState;
-        WindowState = FormWindowState.Normal;
-        Bounds = Desktop.Moved(Bounds, screen.WorkingArea, other.WorkingArea);
-        Bounds = Desktop.Moved(Bounds, other.WorkingArea, other.WorkingArea); // once more: Windows may have scaled it for that screen
-        WindowState = was;
+        Desktop.Move(this, screen.WorkingArea, other.WorkingArea);
     }
 
     /// <summary>Back from the browser, a month paid there: the page shows it.</summary>

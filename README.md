@@ -13,7 +13,7 @@ itself up to date, so you download it once. Windows doesn't know it yet, so it m
   app. A payment opens there too.
 - **The Go live tab** knows your PC: which game runs, your microphones, and the games Steam and Epic installed. While the app is open
   you find it on the website in any other browser too, so you can go live and stop from your phone.
-- **Press Go live and you're in your game**: it gets the focus, and the app makes way: it goes to your other screen, if you have one.
+- **Press Go live and you're in your game**: it gets the focus, and the app makes way: it fills your other screen, if you have one.
 - **On the stream**: the game's window, the game's sound and your microphone. Nothing else on your PC shows or can be
   heard. (A game's own voice chat is part of its sound. For Minecraft's, the app warns you.)
 - **Discord only if you want it**: tick the box on the Go live tab, before or during a stream, and everyone in your voice chat can be

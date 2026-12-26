@@ -79,6 +79,15 @@ internal static partial class Desktop
             Math.Clamp(to.X + window.X - from.X, to.X, to.Right - width), Math.Clamp(to.Y + window.Y - from.Y, to.Y, to.Bottom - height), width, height);
     }
 
+    /// <summary>Takes a window to another screen, and fills that one with it.</summary>
+    public static void Move(Form window, Rectangle from, Rectangle to)
+    {
+        window.WindowState = FormWindowState.Normal; // a maximized one doesn't leave its screen
+        window.Bounds = Moved(window.Bounds, from, to);
+        window.Bounds = Moved(window.Bounds, to, to); // once more: Windows may have scaled it for that screen
+        window.WindowState = FormWindowState.Maximized;
+    }
+
     /// <summary>A program's path, a protected game's too; "" when Windows won't say.</summary>
     private static unsafe string ProgramOf(uint process)
     {
