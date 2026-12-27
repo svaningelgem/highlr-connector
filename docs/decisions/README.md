@@ -17,5 +17,6 @@ date change with it. What it was before is in git (`git log -p docs/decisions`).
 | [010](010-the-graphics-card-makes-the-video.md) | 2026-12-24 | The graphics card makes the video |
 | [011](011-how-loud-everything-is.md) | 2026-12-26 | The page hears how loud everything is |
 | [012](012-a-login-comes-back-to-the-app.md) | 2026-12-24 | A platform's login opens in the browser and comes back to the app |
+| [013](013-a-new-version-takes-over-while-the-app-is-open.md) | 2026-12-27 | A new version takes over while the app is open |
 
 A new one gets the next number, and a line here.

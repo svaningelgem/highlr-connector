@@ -4,7 +4,7 @@ Decided 2026-12-26.
 
 All of the app's own code is one file, `Highlr.dll` (0.3 MB), in this repository's releases. Each time Highlr.exe opens, it asks
 GitHub for the newest one, with the mark (ETag) of the one it has. When that's still the newest, GitHub says so and sends nothing.
-Else Highlr.exe downloads it, checks its signature, keeps it, and runs it.
+Else Highlr.exe downloads it, checks its signature, keeps it, and runs it. While the app is open a page can ask for the same (013).
 
 - Only code signed with Highlr's key runs. The public half is in Highlr.exe; the other half is a secret of the release workflow,
   which only a `v*` tag gets to.

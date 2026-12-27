@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Microsoft.Web.WebView2.Core;
 
 namespace Highlr;
@@ -10,8 +11,18 @@ public static class Program
 
 #pragma warning disable IL3000 // code in that one file has no place of its own: that's how it's seen
     /// <summary>Whether this is Highlr.exe as it's published, one file: not what a developer builds.</summary>
-    private static bool Published => typeof(Program).Assembly.Location.Length == 0;
+    internal static bool Published => typeof(Program).Assembly.Location.Length == 0;
 #pragma warning restore IL3000
+
+    /// <summary>What a stream is made with: OBS, and the script in it. A version goes on with one that's on when that's the same.</summary>
+    public static string Kit
+    {
+        get
+        {
+            using var script = ObsSettings.Script();
+            return $"{ObsBuild.Current.Version} {Convert.ToHexStringLower(SHA256.HashData(script))}";
+        }
+    }
 
     /// <summary>Starts the newest release's <see cref="Run"/>: what a developer builds runs its own.</summary>
     [STAThread]
@@ -67,6 +78,13 @@ public static class Program
             }
         }
 
-        Application.Run(new MainWindow(new Site(new Uri(args is ["--site", var address, ..] ? address : "https://highlr.com"))));
+        Application.Run(MainWindow.Open(new Site(new Uri(args is ["--site", var address, ..] ? address : "https://highlr.com"))).Window);
     }
+
+    /// <summary>
+    /// Goes on in the place of an older version, with all that one had: its window, the stream that's on. Done once that's seen to work. When it isn't, nothing
+    /// has changed, and the older one goes on. Every version since 1.3 looks for this method, and <see cref="Kit"/>, in a newer one: they can't be called
+    /// anything else, or take anything else.
+    /// </summary>
+    public static Task TakeOverAsync(IReadOnlyDictionary<string, object> all) => MainWindow.TakeOverAsync(all);
 }

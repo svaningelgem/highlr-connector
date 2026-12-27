@@ -5,6 +5,12 @@ using System.Text.RegularExpressions;
 namespace Highlr;
 
 /// <summary>
+/// What a stream has seen of this PC: the game that's shown, its program and its window as OBS names it; and the window of each program that's heard, which
+/// goes on without one, sitting next to the clock.
+/// </summary>
+internal sealed record Seen(Game? Shown, string Exe, string Window, Dictionary<string, string> Heard);
+
+/// <summary>
 /// The scene in OBS, by what the page asked for and what's on this PC: the script there (highlr.lua) makes it so.
 ///
 /// The app decides here what may be on a stream at all: a game's window and its sound, a microphone, Discord's sound, a text, and the site's own pages.
@@ -30,9 +36,8 @@ internal sealed partial class Scene(Site site)
         "async_delay_filter", "color_key_filter", "chroma_key_filter", "luma_key_filter", "nv_greenscreen_filter", "nv_blur_filter", "nv_background_blur_filter",
     ];
 
-    private readonly Dictionary<string, string> heard = []; // each program's window, as OBS names it: it goes on without one, sitting next to the clock
-    private Game? shown;
-    private string exe = "", window = "";
+    /// <summary>What it goes by, besides the windows there are.</summary>
+    public Seen Seen { get; set; } = new(null, "", "", []);
 
     /// <summary>A setup that may be streamed, its microphone one that's here. ArgumentException, with the reason, when it may not.</summary>
     public static Setup Checked(Setup setup, Site site, IReadOnlyCollection<Microphone> microphones)
@@ -72,29 +77,29 @@ internal sealed partial class Scene(Site site)
     }
 
     /// <summary>Whether a program is heard once it's asked for: it has, or had, a window.</summary>
-    public bool Hears(string program) => heard.ContainsKey(program);
+    public bool Hears(string program) => Seen.Heard.ContainsKey(program);
 
     /// <summary>The scene now, for a setup that was checked, with the windows there are: the game's as it opens, or its launcher makes way for it.</summary>
     public string Of(Setup setup, Game game, IReadOnlyCollection<Window> windows)
     {
-        if (game.In(windows) is { } there && (game != shown || !there.Exe.Equals(exe, StringComparison.OrdinalIgnoreCase)))
+        if (game.In(windows) is { } there && (game != Seen.Shown || !there.Exe.Equals(Seen.Exe, StringComparison.OrdinalIgnoreCase)))
         {
-            (shown, exe, window) = (game, there.Exe, there.ForObs);
+            Seen = Seen with { Shown = game, Exe = there.Exe, Window = there.ForObs };
         }
-        else if (shown is null && game.Exe.Length > 0)
+        else if (Seen.Shown is null && game.Exe.Length > 0)
         {
-            window = new Window(0, 0, game.Exe, game.WindowClass, game.Name, 0).ForObs; // it's still starting; an installed one's window isn't known before it's there
+            Seen = Seen with { Window = new Window(0, 0, game.Exe, game.WindowClass, game.Name, 0).ForObs }; // it's still starting; an installed one's window isn't known before it's there
         }
 
         foreach (var (name, owns) in Programs)
         {
             if (windows.FirstOrDefault(owns) is { } its)
             {
-                heard.TryAdd(name, its.ForObs);
+                Seen.Heard.TryAdd(name, its.ForObs);
             }
         }
 
-        var sources = setup.Sources.Select(source => For(source, setup.Picture, shown ?? game)).OfType<Source>();
+        var sources = setup.Sources.Select(source => For(source, setup.Picture, Seen.Shown ?? game)).OfType<Source>();
         return JsonSerializer.Serialize(new { sources }, Json);
     }
 
@@ -106,11 +111,11 @@ internal sealed partial class Scene(Site site)
         {
             "game" => Made(
                 "game_capture",
-                new() { ["window"] = window, ["priority"] = ByProgram, ["capture_mode"] = "window" },
+                new() { ["window"] = Seen.Window, ["priority"] = ByProgram, ["capture_mode"] = "window" },
                 new() { ["capture_cursor"] = game.Cursor, ["capture_overlays"] = false }),
-            "game sound" => Made("wasapi_process_output_capture", new() { ["window"] = window, ["priority"] = ByProgram }),
+            "game sound" => Made("wasapi_process_output_capture", new() { ["window"] = Seen.Window, ["priority"] = ByProgram }),
             "microphone" => Made("wasapi_input_capture", new() { ["device_id"] = source.Device }),
-            "program" when heard.TryGetValue(source.Program, out var it) => Made("wasapi_process_output_capture", new() { ["window"] = it, ["priority"] = ByProgram }),
+            "program" when Seen.Heard.TryGetValue(source.Program, out var it) => Made("wasapi_process_output_capture", new() { ["window"] = it, ["priority"] = ByProgram }),
             "text" => Made("text_gdiplus", new() { ["read_from_file"] = false }),
             "page" => Made(
                 "browser_source", // a picture: it can't steer OBS

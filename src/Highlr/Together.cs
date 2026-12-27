@@ -9,17 +9,22 @@ internal sealed partial class Together
     private const int ExtendedLimits = 9;
     private const uint KillOnClose = 0x2000;
 
-    private readonly nint job = CreateJobObjectW(0, 0);
-
     /// <summary>Makes the tie, for whatever is added.</summary>
     public Together()
     {
+        Job = CreateJobObjectW(0, 0);
         var limits = new Limits { Flags = KillOnClose };
-        SetInformationJobObject(job, ExtendedLimits, ref limits, Marshal.SizeOf<Limits>());
+        SetInformationJobObject(Job, ExtendedLimits, ref limits, Marshal.SizeOf<Limits>());
     }
 
+    /// <summary>One that was made already.</summary>
+    public Together(nint job) => Job = job;
+
+    /// <summary>Windows' handle of it.</summary>
+    public nint Job { get; }
+
     /// <summary>Ties a program just started.</summary>
-    public void Add(Process process) => AssignProcessToJobObject(job, process.Handle);
+    public void Add(Process process) => AssignProcessToJobObject(Job, process.Handle);
 
     // JOBOBJECT_EXTENDED_LIMIT_INFORMATION: only its flags are set
     [StructLayout(LayoutKind.Sequential)]

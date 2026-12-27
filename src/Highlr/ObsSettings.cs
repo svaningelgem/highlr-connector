@@ -43,6 +43,9 @@ public static class ObsSettings
     /// <summary>The profile's, the scene's and its collection's name.</summary>
     public const string Name = "Highlr";
 
+    /// <summary>The app's script in OBS.</summary>
+    public static Stream Script() => typeof(ObsSettings).Assembly.GetManifestResourceStream("highlr.lua")!;
+
     /// <summary>Writes them into OBS's folder, with the pipe the script talks over.</summary>
     public static void Write(string obs, Cast cast, Encoder encoder, string pipe)
     {
@@ -68,7 +71,7 @@ public static class ObsSettings
 
         WriteJson(Path.Combine(profile, "streamEncoder.json"), settings);
         WriteJson(Path.Combine(profile, "service.json"), new { type = "rtmp_custom", settings = new { server = cast.Server, key = cast.Key, use_auth = false } });
-        using (var ours = typeof(ObsSettings).Assembly.GetManifestResourceStream("highlr.lua")!)
+        using (var ours = Script())
         using (var file = File.Create(script))
         {
             ours.CopyTo(file);

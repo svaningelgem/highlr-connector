@@ -6,17 +6,19 @@ public sealed class Follower(Func<Window, Game?> played)
 {
     private Game? other;
     private int looks;
-    private bool shown;
+
+    /// <summary>Whether the game that was picked has shown.</summary>
+    public bool Shown { get; set; }
 
     /// <summary>
     /// One look at the windows there are, two a second, while the stream shows a game: the one to go over to, if any, after so many seconds (0: never).
     /// </summary>
     public Game? Look(Game now, IReadOnlyCollection<Window> windows, double seconds)
     {
-        shown |= now.In(windows) is not null; // while it starts, what's in front was there before
+        Shown |= now.In(windows) is not null; // while it starts, what's in front was there before
         var front = windows.FirstOrDefault(window => window.Front);
         var game = front is null || now.Owns(front) ? null : played(front);
         (other, looks) = (game, game is null ? 0 : game == other ? looks + 1 : 1);
-        return shown && seconds > 0 && looks >= seconds * 2 ? other : null;
+        return Shown && seconds > 0 && looks >= seconds * 2 ? other : null;
     }
 }

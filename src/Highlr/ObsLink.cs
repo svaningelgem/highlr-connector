@@ -16,23 +16,30 @@ public sealed class ObsLink : IDisposable
 {
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(40);
 
-    private readonly NamedPipeServerStream pipe;
-    private readonly StreamReader hears;
     private string scene = "";
 
     /// <summary>Opens it, for an OBS to come.</summary>
     public ObsLink()
     {
         // room for what OBS says while the app is busy: it never waits
-        pipe = new(Name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly, 1 << 16, 1 << 16);
-        hears = new StreamReader(pipe);
+        Pipe = new(Name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly, 1 << 16, 1 << 16);
+        Hears = new StreamReader(Pipe);
     }
+
+    /// <summary>One that's open already.</summary>
+    internal ObsLink(NamedPipeServerStream pipe, StreamReader hears) => (Pipe, Hears) = (pipe, hears);
 
     /// <summary>The loudest sample the stream got of each source, by its name, 20 times a second: 1 is as loud as can be, 0 nothing, or muted.</summary>
     public event Action<Dictionary<string, double>>? Heard;
 
     /// <summary>What OBS couldn't do of the last scene; "" when it could all.</summary>
     public string Trouble { get; private set; } = "";
+
+    /// <summary>The line itself.</summary>
+    internal NamedPipeServerStream Pipe { get; }
+
+    /// <summary>What reads it, and holds what it read too much.</summary>
+    internal StreamReader Hears { get; }
 
     /// <summary>The pipe's name, for the script.</summary>
     public string Name { get; } = $"highlr-{Guid.NewGuid():N}";
@@ -43,12 +50,12 @@ public sealed class ObsLink : IDisposable
         using var soon = new CancellationTokenSource(Patience);
         try
         {
-            if (!pipe.IsConnected)
+            if (!Pipe.IsConnected)
             {
-                await pipe.WaitForConnectionAsync(soon.Token);
+                await Pipe.WaitForConnectionAsync(soon.Token);
             }
 
-            while (await hears.ReadLineAsync(soon.Token) is { } line)
+            while (await Hears.ReadLineAsync(soon.Token) is { } line)
             {
                 switch (line.Split(' ', 2))
                 {
@@ -89,7 +96,7 @@ public sealed class ObsLink : IDisposable
     public Task BitrateAsync(int kbps) => SayAsync(string.Create(CultureInfo.InvariantCulture, $"bitrate {kbps}"));
 
     /// <inheritdoc/>
-    public void Dispose() => pipe.Dispose();
+    public void Dispose() => Pipe.Dispose();
 
-    private async Task SayAsync(string line) => await pipe.WriteAsync(Encoding.UTF8.GetBytes(line + "\n"));
+    private async Task SayAsync(string line) => await Pipe.WriteAsync(Encoding.UTF8.GetBytes(line + "\n"));
 }

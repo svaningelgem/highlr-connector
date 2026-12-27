@@ -3,8 +3,8 @@
 Decided 2026-12-26.
 
 The app is a toolbox for the pages in its window: a few functions, which a page calls by name (`hello`, `keep`, `shortcut`,
-`listen`, `start`, `change`, `stay`, `stop`), and a report each second of what's on this PC. The [README](../../README.md#what-a-page-can-have-done)
-describes them.
+`listen`, `start`, `change`, `stay`, `stop`, `update`), and a report each second of what's on this PC. The
+[README](../../README.md#what-a-page-can-have-done) describes them.
 
 - **The site's:** everything about how a stream is made. Which filters are on what, in which order and how they're set; the
   picture's size, frames and quality; what lies over the game; when the stream stops by itself, or goes over to another game; how

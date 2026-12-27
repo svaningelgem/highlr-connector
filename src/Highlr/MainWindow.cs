@@ -1,21 +1,26 @@
 using System.Diagnostics;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
 namespace Highlr;
 
 /// <summary>
-/// The app's window: the Highlr site, logged in to the player's account, and what its pages can have done on this PC.
+/// The app in its window: the Highlr site, logged in to the player's account, and what its pages can have done on this PC.
 ///
 /// The site knows how a stream is best made, the app only what's here, and how it's done: a page asks for that by name (<see cref="can"/>), through the
 /// browser in the window (WebView2). It hears how things are each second (<see cref="State"/>), and how loud everything is more often
 /// (<see cref="Level"/>). The site itself hears when the stream goes over to another game: any page may be open then. Only a platform's login and a
 /// payment open in the player's browser; from a login it comes back here (<see cref="WayBack"/>).
+///
+/// The window and the browser in it are Windows' and WebView2's own, nothing is made of them here: so a newer version of the app can go on with both, and with
+/// the stream that's on, while they're in use (<see cref="UpdateAsync"/>).
 /// </summary>
-internal sealed class MainWindow : Form
+internal sealed partial class MainWindow
 {
     /// <summary>How the page and the app write what they say to each other.</summary>
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
@@ -39,14 +44,13 @@ internal sealed class MainWindow : Form
     private List<Game> games = Library.Here.Games();
     private double percent;
     private string obsError = "", connecting = "";
-    private bool looking, listening, away;
+    private bool looking, listening, away, gone;
     private (Source Source, DateTime Until) listens; // to that one, so long, unless the page asks again
     private FormWindowState before;
 
-    /// <summary>A window on that site.</summary>
-    public MainWindow(Site site)
+    private MainWindow(Site site, Form window)
     {
-        this.site = site;
+        (this.site, Window) = (site, window);
         can = new()
         {
             ["hello"] = _ => HelloAsync(),
@@ -57,6 +61,7 @@ internal sealed class MainWindow : Form
             ["change"] = asked => Done(() => ChangeTo(Read<Change>(asked).Setup)),
             ["stay"] = _ => Done(streamer!.KeepOn),
             ["stop"] = _ => streamer!.StopAsync(),
+            ["update"] = _ => UpdateAsync(),
         };
         streamer = new Streamer(obs, site, Desktop.Windows) { Follows = Follows };
         streamer.Switched += async cast => await TellAsync(cast);
@@ -70,26 +75,149 @@ internal sealed class MainWindow : Form
 
             ComeUp();
         };
-        wayBack.Connected += word => BeginInvoke(() => Take(word));
-        Text = "Highlr";
-        using var icon = typeof(MainWindow).Assembly.GetManifestResourceStream("highlr.ico")!;
-        Icon = new Icon(icon);
-        (ClientSize, MinimumSize, BackColor) = (new Size(1100, 860), new Size(720, 600), Color.FromArgb(13, 14, 20));
-        StartPosition = FormStartPosition.CenterScreen;
+        wayBack.Connected += word => Window.BeginInvoke(() => Take(word));
         second.Tick += async (_, _) => await LookAsync();
-        Activated += (_, _) => Back();
-        Load += async (_, _) =>
-        {
-            await OpenAsync();
-            second.Start();
-            await GetObsAsync();
-        };
     }
 
-    /// <inheritdoc/>
-    protected override async void OnFormClosing(FormClosingEventArgs closing)
+    /// <summary>The window itself.</summary>
+    public Form Window { get; }
+
+    /// <summary>The app, opened on that site.</summary>
+    public static MainWindow Open(Site site)
     {
-        base.OnFormClosing(closing);
+        var app = new MainWindow(site, new Form { ClientSize = new Size(1100, 860), StartPosition = FormStartPosition.CenterScreen });
+        app.Attach();
+        app.Window.Load += async (_, _) =>
+        {
+            await app.OpenAsync();
+            await app.GetObsAsync();
+        };
+        return app;
+    }
+
+    /// <summary>The app, going on in the place of another version of it (<see cref="Program.TakeOverAsync"/>).</summary>
+    public static async Task TakeOverAsync(IReadOnlyDictionary<string, object> all)
+    {
+        var app = new MainWindow(new Site((Uri)all["site"]), (Form)all["window"]) { browser = (WebView2)all["browser"] };
+        app.Attach();
+        try
+        {
+            await app.streamer.GoOnAsync(all);
+            await app.LookAsync();
+            app.streamer.Watch(); // the last: from here on OBS is heard by this one
+        }
+        catch
+        {
+            app.Detach();
+            app.wayBack.Dispose();
+            throw;
+        }
+
+        _ = app.GetObsAsync(); // it may have another one than that version
+    }
+
+    /// <summary>
+    /// Has another version of the app go on in this one's place. This one stays in memory, and goes on itself when that doesn't work. InvalidOperationException
+    /// with the reason then, or when it has to wait.
+    /// </summary>
+    internal async Task HandOverAsync(Assembly another)
+    {
+        if (gone)
+        {
+            return;
+        }
+
+        var program = another.GetType(typeof(Program).FullName!)!;
+        var later = streamer.Starting ? "your stream is starting"
+            : !obs.Ready && obsError.Length == 0 ? "OBS is still being downloaded"
+            : streamer.Now is not null && !Program.Kit.Equals(program.GetProperty(nameof(Program.Kit))!.GetValue(null)) ? "it comes with another OBS, so once your stream is over"
+            : "";
+        if (later.Length > 0)
+        {
+            throw new InvalidOperationException($"Not now: {later}.");
+        }
+
+        gone = true;
+        var all = new Dictionary<string, object> { ["window"] = Window, ["browser"] = browser, ["site"] = site.Address };
+        await streamer.LetGoAsync(all);
+        Detach();
+        try
+        {
+            await program.GetMethod(nameof(Program.TakeOverAsync))!.CreateDelegate<Func<IReadOnlyDictionary<string, object>, Task>>()(all);
+        }
+        catch (Exception e)
+        {
+            Attach();
+            await streamer.GoOnAsync(all);
+            streamer.Watch();
+            throw new InvalidOperationException($"Version {another.GetName().Version!.ToString(3)} doesn't work here: {e.Message}", e);
+        }
+
+        if (connecting.Length == 0)
+        {
+            wayBack.Dispose(); // else a login is still to come back: that opens in the window, whichever version has it
+        }
+    }
+
+    /// <summary>The newest release goes on in this one's place, if that's another one.</summary>
+    private async Task UpdateAsync()
+    {
+        var newest = Program.Published ? await new Newest(Program.Home, Releases.Current).GetAsync(Http) : typeof(Program).Assembly;
+        if (newest != typeof(Program).Assembly)
+        {
+            await HandOverAsync(newest);
+        }
+    }
+
+    /// <summary>The window is this version's: how it looks, and what happens in it.</summary>
+    private void Attach()
+    {
+        gone = false;
+        using var icon = typeof(MainWindow).Assembly.GetManifestResourceStream("highlr.ico")!;
+        (Window.Text, Window.Icon, Window.MinimumSize, Window.BackColor) = ("Highlr", new Icon(icon), new Size(720, 600), Color.FromArgb(13, 14, 20));
+        Window.Activated += Back;
+        Window.FormClosing += AskFirst;
+        if (browser.CoreWebView2 is { } core)
+        {
+            Attach(core);
+        }
+
+        second.Start();
+    }
+
+    /// <summary>It's no longer: another version has it.</summary>
+    private void Detach()
+    {
+        second.Stop();
+        (gone, listens) = (true, default); // it doesn't listen to the microphone any more either
+        Window.Activated -= Back;
+        Window.FormClosing -= AskFirst;
+        var core = browser.CoreWebView2;
+        core.ContainsFullScreenElementChanged -= Fill;
+        core.NavigationStarting -= Go;
+        core.NewWindowRequested -= OpenOutside;
+        core.WebMessageReceived -= Hear;
+        core.ProcessFailed -= Mend;
+    }
+
+    private void Attach(CoreWebView2 core)
+    {
+        core.Settings.UserAgent = $"{AppInAgent().Replace(core.Settings.UserAgent, "")} HighlrApp/{version}";
+        core.Settings.AreDevToolsEnabled = Debugger.IsAttached;
+        core.Settings.IsStatusBarEnabled = false;
+        core.ContainsFullScreenElementChanged += Fill;
+        core.NavigationStarting += Go;
+        core.NewWindowRequested += OpenOutside;
+        core.WebMessageReceived += Hear;
+        core.ProcessFailed += Mend;
+    }
+
+    [GeneratedRegex(@" HighlrApp/\S+")]
+    private static partial Regex AppInAgent();
+
+    /// <summary>The window is closed: a stream that's on doesn't stop by mistake.</summary>
+    private async void AskFirst(object? sender, FormClosingEventArgs closing)
+    {
         if (streamer.Now is null || closing.CloseReason == CloseReason.WindowsShutDown)
         {
             return;
@@ -97,7 +225,7 @@ internal sealed class MainWindow : Form
 
         closing.Cancel = true; // until the stream is stopped
         var sure = MessageBox.Show( // Enter is No
-            this, "You're live. Stop the stream and close?", Text, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+            Window, "You're live. Stop the stream and close?", Window.Text, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
         if (sure == DialogResult.Yes)
         {
             await streamer.StopAsync();
@@ -106,66 +234,68 @@ internal sealed class MainWindow : Form
                 await Task.Delay(100);
             }
 
-            Close();
+            Window.Close();
         }
     }
 
     /// <summary>The site in the window, in a browser of its own: another one when that one crashes, so a stream can still be stopped.</summary>
     private async Task OpenAsync()
     {
-        Controls.Clear();
+        Window.Controls.Clear();
         browser.Dispose();
-        browser = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = BackColor };
-        Controls.Add(browser);
+        browser = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = Window.BackColor };
+        Window.Controls.Add(browser);
         await browser.EnsureCoreWebView2Async(await CoreWebView2Environment.CreateAsync(userDataFolder: Path.Combine(Program.Home, "browser")));
         var core = browser.CoreWebView2;
-        core.Settings.UserAgent += $" HighlrApp/{version}";
-        core.Settings.AreDevToolsEnabled = Debugger.IsAttached;
-        core.Settings.IsStatusBarEnabled = false;
-        core.ContainsFullScreenElementChanged += (_, _) => Fill(core.ContainsFullScreenElement);
-        core.NavigationStarting += (_, going) =>
-        {
-            if (site.Shows(going.Uri) || going.Uri == connecting)
-            {
-                return;
-            }
-
-            going.Cancel = true;
-            if (site.Owns(going.Uri))
-            {
-                connecting = site.Connect(going.Uri, wayBack.Port); // the site sends that on to the platform's login
-                BeginInvoke(() => core.Navigate(connecting));
-            }
-            else
-            {
-                away = true;
-                Browse(going.Uri);
-            }
-        };
-        core.NewWindowRequested += (_, asked) =>
-        {
-            asked.Handled = true;
-            Browse(asked.Uri);
-        };
-        core.WebMessageReceived += async (_, message) =>
-        {
-            if (site.Owns(message.Source))
-            {
-                await HearAsync(message.WebMessageAsJson);
-            }
-        };
-        core.ProcessFailed += async (_, failed) =>
-        {
-            if (failed.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited)
-            {
-                await OpenAsync();
-            }
-            else if (failed.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited)
-            {
-                core.Reload();
-            }
-        };
+        Attach(core);
         core.Navigate(site.Live);
+    }
+
+    /// <summary>A page of the site opens here; a platform's login, and all the rest, in the player's own browser.</summary>
+    private void Go(object? sender, CoreWebView2NavigationStartingEventArgs going)
+    {
+        if (site.Shows(going.Uri) || going.Uri == connecting)
+        {
+            return;
+        }
+
+        going.Cancel = true;
+        if (site.Owns(going.Uri))
+        {
+            connecting = site.Connect(going.Uri, wayBack.Port); // the site sends that on to the platform's login
+            Window.BeginInvoke(() => browser.CoreWebView2.Navigate(connecting));
+        }
+        else
+        {
+            away = true;
+            Browse(going.Uri);
+        }
+    }
+
+    private void OpenOutside(object? sender, CoreWebView2NewWindowRequestedEventArgs asked)
+    {
+        asked.Handled = true;
+        Browse(asked.Uri);
+    }
+
+    private async void Hear(object? sender, CoreWebView2WebMessageReceivedEventArgs message)
+    {
+        if (site.Owns(message.Source))
+        {
+            await HearAsync(message.WebMessageAsJson);
+        }
+    }
+
+    private async void Mend(object? sender, CoreWebView2ProcessFailedEventArgs failed)
+    {
+        if (failed.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited)
+        {
+            await OpenAsync();
+        }
+        else if (failed.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited)
+        {
+            browser.CoreWebView2.Reload();
+        }
     }
 
     private static void Browse(string address)
@@ -177,18 +307,18 @@ internal sealed class MainWindow : Form
     }
 
     /// <summary>A clip put full screen has the whole screen, not just this window, which is as it was once that's over.</summary>
-    private void Fill(bool screen)
+    private void Fill(object? sender, object _)
     {
-        if (screen)
+        if (browser.CoreWebView2.ContainsFullScreenElement)
         {
-            (before, WindowState) = (WindowState, FormWindowState.Normal); // maximized already, it would leave the taskbar in sight
-            FormBorderStyle = FormBorderStyle.None;
-            WindowState = FormWindowState.Maximized;
+            (before, Window.WindowState) = (Window.WindowState, FormWindowState.Normal); // maximized already, it would leave the taskbar in sight
+            Window.FormBorderStyle = FormBorderStyle.None;
+            Window.WindowState = FormWindowState.Maximized;
         }
         else
         {
-            FormBorderStyle = FormBorderStyle.Sizable;
-            WindowState = before;
+            Window.FormBorderStyle = FormBorderStyle.Sizable;
+            Window.WindowState = before;
         }
     }
 
@@ -206,14 +336,14 @@ internal sealed class MainWindow : Form
     /// <summary>The window over all others: Windows lets no program take the focus, but does let one show itself.</summary>
     private void ComeUp()
     {
-        if (WindowState == FormWindowState.Minimized)
+        if (Window.WindowState == FormWindowState.Minimized)
         {
-            WindowState = FormWindowState.Normal;
+            Window.WindowState = FormWindowState.Normal;
         }
 
-        TopMost = true;
-        Activate();
-        TopMost = false;
+        Window.TopMost = true;
+        Window.Activate();
+        Window.TopMost = false;
     }
 
     /// <summary>Makes way for the game of a stream that just started: this window to another screen, if there is one, the focus to the game.</summary>
@@ -248,17 +378,17 @@ internal sealed class MainWindow : Form
     /// <summary>Leaves a screen for another one, if there is one and this window was there.</summary>
     private void GoFrom(Screen screen)
     {
-        if (WindowState == FormWindowState.Minimized || !Screen.FromControl(this).Equals(screen)
+        if (Window.WindowState == FormWindowState.Minimized || !Screen.FromControl(Window).Equals(screen)
             || Screen.AllScreens.FirstOrDefault(other => !other.Equals(screen)) is not { } other)
         {
             return;
         }
 
-        Desktop.Move(this, screen.WorkingArea, other.WorkingArea);
+        Desktop.Move(Window, screen.WorkingArea, other.WorkingArea);
     }
 
     /// <summary>Back from the browser, a month paid there: the page shows it.</summary>
-    private void Back()
+    private void Back(object? sender, EventArgs _)
     {
         if (away)
         {
@@ -319,7 +449,7 @@ internal sealed class MainWindow : Form
         try
         {
             var screens = Screen.AllScreens.Select(screen => new ScreenState(screen.Bounds.Width, screen.Bounds.Height, screen.Primary)).ToList();
-            Tell(await Task.Run(() =>
+            var state = await Task.Run(() =>
             {
                 var windows = Desktop.Windows();
                 return new State(
@@ -335,7 +465,11 @@ internal sealed class MainWindow : Form
                     kept,
                     streamer.Now,
                     streamer.Error);
-            }));
+            });
+            if (!gone)
+            {
+                Tell(state);
+            }
         }
         finally
         {

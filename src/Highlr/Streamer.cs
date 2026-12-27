@@ -1,5 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.IO.Pipes;
+using System.Text.Json;
 
 namespace Highlr;
 
@@ -12,18 +14,30 @@ public sealed record Cast(string Server, string Key, Game Game, Setup Setup);
 /// </summary>
 public sealed record Live(string Game, double Seconds, double Kbps, long Dropped, long Frames, bool Reconnecting, double? Closing = null, string Trouble = "");
 
+/// <summary>
+/// A stream that's on, in words, for another version of the app to go on with (<see cref="Streamer.GoOnAsync"/>): each has types of its own. A newer one reads
+/// what this one wrote.
+/// </summary>
+internal sealed record SoFar(Cast Cast, Live Live, long Began, long Bytes, int Quality, Seen Seen, Closing Closing, bool Shown);
+
 /// <summary>A stream, from its start to its end: OBS in the tray, watched over the line to it.</summary>
 public sealed class Streamer(ObsFolder obs, Site site, Func<bool, List<Window>> windows)
 {
     private static readonly TimeSpan ToStream = TimeSpan.FromSeconds(20), ToClose = TimeSpan.FromSeconds(10);
 
-    private readonly Together together = new();
+    private Together together = new();
     private Closing closing = new();
+    private Follower follower = new(_ => null);
     private Scene scene = new(site);
     private Cast? cast;
     private Process? process;
     private ObsLink? link;
-    private bool stopping;
+    private Task watching = Task.CompletedTask;
+    private long began; // by the clock of Stopwatch
+    private long bytes; // sent, by OBS's last word
+    private int quality; // kbit/s, as OBS knows it
+    private string closed = "";
+    private bool stopping, leaving;
 
     /// <summary>The game a window in front shows someone playing, where the stream may go over to it: none unless this says so.</summary>
     public Func<Window, Game?> Follows { get; init; } = _ => null;
@@ -39,6 +53,9 @@ public sealed class Streamer(ObsFolder obs, Site site, Func<bool, List<Window>> 
 
     /// <summary>How it goes, all zero while it starts; null while there's none.</summary>
     public Live? Now { get; private set; }
+
+    /// <summary>Whether one starts: OBS isn't streaming yet.</summary>
+    public bool Starting => Now is not null && watching.IsCompleted;
 
     /// <summary>Why the last one ended, or didn't start; "" when it was stopped.</summary>
     public string Error { get; set; } = "";
@@ -60,7 +77,9 @@ public sealed class Streamer(ObsFolder obs, Site site, Func<bool, List<Window>> 
             return;
         }
 
-        (cast, closing, scene, Now, Error, stopping) = (wanted, new Closing(), new Scene(site), new Live(wanted.Game.Name, 0, 0, 0, 0, false), "", false);
+        (cast, closing, follower, scene) = (wanted, new Closing(), new Follower(Follows), new Scene(site));
+        (Now, bytes, quality) = (new Live(wanted.Game.Name, 0, 0, 0, 0, false), long.MaxValue, wanted.Setup.Picture.Kbps);
+        (Error, closed, stopping) = ("", "", false);
         try
         {
             if (wanted.Game.Start.Length > 0 && wanted.Game.In(windows(false)) is null)
@@ -72,7 +91,8 @@ public sealed class Streamer(ObsFolder obs, Site site, Func<bool, List<Window>> 
             {
                 if (await TryAsync(encoder))
                 {
-                    _ = WatchAsync(wanted.Setup.Picture.Kbps);
+                    began = Stopwatch.GetTimestamp();
+                    Watch();
                     return;
                 }
 
@@ -127,6 +147,55 @@ public sealed class Streamer(ObsFolder obs, Site site, Func<bool, List<Window>> 
     /// <summary>Goes on without the game that was closed.</summary>
     public void KeepOn() => closing.Keep();
 
+    /// <summary>Lets go of the stream that's on, if there's one, for another version of the app to go on with: OBS doesn't notice.</summary>
+    public async Task LetGoAsync(Dictionary<string, object> all)
+    {
+        leaving = true;
+        await watching;
+        leaving = false;
+        all["error"] = Error;
+        if (Now is { } live)
+        {
+            all["stream"] = JsonSerializer.Serialize(new SoFar(cast!, live, began, bytes, quality, scene.Seen, closing, follower.Shown), MainWindow.Json);
+            (all["obs"], all["pipe"], all["hears"], all["job"]) = (process!, link!.Pipe, link.Hears, together.Job);
+            (process, link, Now) = (null, null, null);
+        }
+    }
+
+    /// <summary>
+    /// Goes on with what another version let go of, as far as hearing OBS once and answering it: when that goes wrong this has no stream, and OBS streams on. Then
+    /// <see cref="Watch"/> does the rest.
+    /// </summary>
+    public async Task GoOnAsync(IReadOnlyDictionary<string, object> all)
+    {
+        Error = (string)all["error"];
+        if (!all.TryGetValue("stream", out var words))
+        {
+            return;
+        }
+
+        var so = JsonSerializer.Deserialize<SoFar>((string)words, MainWindow.Json)!;
+        (cast, began, bytes, quality, closing, stopping) = (so.Cast, so.Began, so.Bytes, so.Quality, so.Closing, false);
+        (follower, scene) = (new Follower(Follows) { Shown = so.Shown }, new Scene(site) { Seen = so.Seen });
+        (process, link, together) = ((Process)all["obs"], LinkOf(new ObsLink((NamedPipeServerStream)all["pipe"], (StreamReader)all["hears"])), new Together((nint)all["job"]));
+        Now = so.Live;
+        try
+        {
+            if (await link.NextAsync() is { On: true } now)
+            {
+                await PassAsync(now);
+            }
+        }
+        catch
+        {
+            (process, link, Now) = (null, null, null);
+            throw;
+        }
+    }
+
+    /// <summary>Watches the stream that's on, to its end or until it's let go of.</summary>
+    public void Watch() => watching = Now is null ? Task.CompletedTask : WatchAsync();
+
     /// <summary>What a program or a line that goes away throws.</summary>
     private static bool Expected(Exception e) =>
         e is IOException or InvalidOperationException or OperationCanceledException or TimeoutException or UnauthorizedAccessException or Win32Exception;
@@ -134,8 +203,7 @@ public sealed class Streamer(ObsFolder obs, Site site, Func<bool, List<Window>> 
     /// <summary>OBS started with that encoder: whether a stream came out of it.</summary>
     private async Task<bool> TryAsync(Encoder encoder)
     {
-        link = new ObsLink();
-        link.Heard += loudest => Heard?.Invoke(loudest);
+        link = LinkOf(new ObsLink());
         ObsSettings.Write(obs.Path, cast!, encoder, link.Name);
         process = Process.Start(new ProcessStartInfo(obs.Exe)
         {
@@ -159,41 +227,23 @@ public sealed class Streamer(ObsFolder obs, Site site, Func<bool, List<Window>> 
         return false;
     }
 
-    private async Task WatchAsync(int quality)
+    private ObsLink LinkOf(ObsLink one)
+    {
+        one.Heard += loudest => Heard?.Invoke(loudest);
+        return one;
+    }
+
+    private async Task WatchAsync()
     {
         try
         {
-            var (follower, on, at, bytes, closed) = (new Follower(Follows), Stopwatch.StartNew(), TimeSpan.Zero, long.MaxValue, "");
             Status? now;
             while ((now = await link!.NextAsync()) is { On: true })
             {
-                // sent since it last said so: it counts from 0 again when it connected again
-                var (sent, taken) = (Math.Max(0, now.Bytes - bytes), on.Elapsed - at);
-                (at, bytes) = (on.Elapsed, now.Bytes);
-                var open = windows(false);
-                if (follower.Look(cast!.Game, open, cast.Setup.Follow) is { } other)
+                await PassAsync(now);
+                if (leaving && !stopping)
                 {
-                    Change(other, cast.Setup);
-                }
-
-                var (left, waited) = (closing.Look(cast.Game, open, at, cast.Setup.Closing), Now?.Closing is not null);
-                var kbps = sent * 8 / taken.TotalMilliseconds;
-                Now = new Live(cast.Game.Name, at.TotalSeconds, kbps, now.Dropped, now.Frames, now.Reconnecting, left?.TotalSeconds, link.Trouble);
-                if (left <= TimeSpan.Zero && !stopping)
-                {
-                    closed = $"{cast.Game.Name} was closed, so your stream stopped.";
-                    await StopAsync();
-                }
-                else if (left is not null && !waited)
-                {
-                    GameClosed?.Invoke();
-                }
-
-                await link.SceneAsync(scene.Of(cast.Setup, cast.Game, open));
-                if (cast.Setup.Picture.Kbps != quality)
-                {
-                    quality = cast.Setup.Picture.Kbps;
-                    await link.BitrateAsync(quality);
+                    return;
                 }
             }
 
@@ -206,6 +256,39 @@ public sealed class Streamer(ObsFolder obs, Site site, Func<bool, List<Window>> 
 
         await CloseAsync();
         Now = null;
+    }
+
+    /// <summary>Half a second of it: how it goes, for the page, and what OBS is to do otherwise.</summary>
+    private async Task PassAsync(Status now)
+    {
+        var (before, seconds) = (Now!, Stopwatch.GetElapsedTime(began).TotalSeconds);
+        // sent since it last said so: it counts from 0 again when it connected again
+        var kbps = Math.Max(0, now.Bytes - bytes) * 8 / 1000 / (seconds - before.Seconds);
+        bytes = now.Bytes;
+        var open = windows(false);
+        if (follower.Look(cast!.Game, open, cast.Setup.Follow) is { } other)
+        {
+            Change(other, cast.Setup);
+        }
+
+        var left = closing.Look(cast.Game, open, TimeSpan.FromSeconds(seconds), cast.Setup.Closing);
+        Now = new Live(cast.Game.Name, seconds, kbps, now.Dropped, now.Frames, now.Reconnecting, left?.TotalSeconds, link!.Trouble);
+        if (left <= TimeSpan.Zero && !stopping)
+        {
+            closed = $"{cast.Game.Name} was closed, so your stream stopped.";
+            await StopAsync();
+        }
+        else if (left is not null && before.Closing is null)
+        {
+            GameClosed?.Invoke();
+        }
+
+        await link.SceneAsync(scene.Of(cast.Setup, cast.Game, open));
+        if (cast.Setup.Picture.Kbps != quality)
+        {
+            quality = cast.Setup.Picture.Kbps;
+            await link.BitrateAsync(quality);
+        }
     }
 
     /// <summary>OBS closed as its own X does, so its icon leaves the tray; ended if it won't.</summary>

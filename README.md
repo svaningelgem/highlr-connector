@@ -47,7 +47,7 @@ Everything is in `%LOCALAPPDATA%\Highlr`; to remove the app, delete that folder 
 | `Highlr.exe` | The app. This is the one that runs, whichever Highlr.exe you open: a newer one, a download say, is copied here first, whatever it's called there. A shortcut you made to a download, on your desktop, in your Start menu or on your taskbar, leads here from then on. |
 | `obs-<version>` | OBS Studio, downloaded the first time from its makers' own release and checked against the hash in the app. It starts when you go live and closes when you stop, with settings of its own: an OBS you installed yourself isn't touched. Close yours while you stream with Highlr, because only one can capture the game. |
 | `browser` | The website's cookies: they keep you logged in. |
-| `Highlr.dll`, and with `.sig` and `.etag` | The app's newest code, its signature, and which one it is. Each time you open the app it asks this repository for its latest release. If that's another one, the app downloads it (0.3 MB), and runs it if it's signed with Highlr's key. |
+| `Highlr.dll`, and with `.sig` and `.etag` | The app's newest code, its signature, and which one it is. Each time you open the app it asks this repository for its latest release. If that's another one, the app downloads it (0.3 MB), and runs it if it's signed with Highlr's key. With "Update while it's open" ticked, under the ⚙, it does so at once when there's a new one, during a stream too. |
 | `settings.json` | What the Go live tab keeps on this PC: the microphone you used last and how loud it goes, how loud the game is, the picture's quality, which boxes you ticked. |
 
 If the app closes or crashes, its OBS closes too, so a stream never goes on without a way to stop it.
@@ -67,7 +67,7 @@ Highlr.exe --site https://example.com      # another server than highlr.com
 
 | | |
 |---|---|
-| `Program`, `Newest` | the start: the newest release's code, in the place of the one in Highlr.exe |
+| `Program`, `Newest` | the start: the newest release's code, in the place of the one in Highlr.exe, or of the one that's open |
 | `Installed`, `Shortcut` | Highlr.exe in the app's folder: the newest that was opened, in the place of any other; the shortcuts to it, the player's own too |
 | `MainWindow` | the window: the site in [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/), and what its pages can have done |
 | `Site` | which addresses are the site's, and the messages to and from its pages |
@@ -96,6 +96,7 @@ one with `window.chrome.webview.postMessage`:
 | `{"type": "change", "setup"}` | Makes the stream that's on like that from now on, without a break: everything but the picture's size and frames per second. |
 | `{"type": "stop"}` | Stops the stream. |
 | `{"type": "stay"}` | Goes on without the game that was closed. |
+| `{"type": "update"}` | Goes on as the newest release, if that's another one: in the same window, with the same page and the stream that's on. When that one doesn't work here, or has to wait, this one goes on and says why. |
 | `{"type": "listen", "source"}` | Says how loud that microphone would be on a stream, for the next 10 seconds: the page asks again as long as it shows it. |
 
 With an `"id": 7` the app answers once it's done: `{"type": "answer", "id": 7, "error": ""}`, or why it couldn't.
@@ -126,7 +127,7 @@ A setup is all there is to a stream:
 The app tells the page this each second, and the site's server gets it from there, for the Go live tab in another browser:
 
 ```json
-{"type": "state", "version": "1.2.0", "can": ["hello", "keep", "shortcut", "listen", "start", "change", "stay", "stop"],
+{"type": "state", "version": "1.2.0", "can": ["hello", "keep", "shortcut", "listen", "start", "change", "stay", "stop", "update"],
  "obs": {"ready": false, "percent": 43.4, "error": ""},
  "pc": {"windows": "10.0.19045.0", "cards": ["PCI\\VEN_10DE&DEV_2684"], "screens": [{"width": 2560, "height": 1440, "main": true}],
         "microphones": [{"name": "Windows' default microphone", "id": "default"}]},
