@@ -36,11 +36,11 @@ public sealed class UpdateDesktopTests
                 try
                 {
                     await SwapAsync(app);
-                    done.SetResult();
+                    done.TrySetResult();
                 }
                 catch (Exception e)
                 {
-                    done.SetException(e);
+                    done.TrySetException(e);
                 }
 
                 app.Window.Close();
@@ -55,6 +55,14 @@ public sealed class UpdateDesktopTests
     private static async Task SwapAsync(MainWindow app)
     {
         await UntilAsync(app, "states.at(-1)?.obs.ready", 180); // its OBS is downloaded first
+        var wrong = new FileInfo(MainWindow.Errors) is { Exists: true } file ? file.Length : 0;
+        // no page gets the microphone, the camera or the screen, nor does the player get asked: that would hang here
+        await AskAsync(app, "var no = []; for (const want of [{audio: true}, {video: true}]) navigator.mediaDevices.getUserMedia(want).catch((e) => no.push(e.name))");
+        await AskAsync(app, "navigator.mediaDevices.getDisplayMedia().catch((e) => no.push(e.name))");
+        await UntilAsync(app, "no.length === 3", 10);
+        // it listens to a microphone while it's handed over, as the Go live tab has it do: to one that isn't there
+        await AskAsync(app, "setInterval(() => chrome.webview.postMessage({type: 'listen', source: {name: 'Mic', kind: 'microphone', device: 'none'}}), 500)");
+        await Task.Delay(1500);
         var born = await AskAsync(app, "born");
 
         var failed = await Assert.ThrowsAsync<InvalidOperationException>(() => app.HandOverAsync(Broken()));
@@ -65,14 +73,15 @@ public sealed class UpdateDesktopTests
         await WorksAsync(app, born);
         await app.HandOverAsync(typeof(MainWindow).Assembly); // that one isn't there any more to hand anything over
         await WorksAsync(app, born);
+        Assert.Equal(wrong, new FileInfo(MainWindow.Errors) is { Exists: true } now ? now.Length : 0);
     }
 
     /// <summary>The same page hears of the PC each second, and one app answers it.</summary>
     private static async Task WorksAsync(MainWindow app, string born)
     {
         await AskAsync(app, "states = []; answers = []; chrome.webview.postMessage({type: 'nothing', id: 5})");
-        await UntilAsync(app, "states.length > 1 && answers.length > 0", 10);
-        Assert.Equal((born, """["this app can't \"nothing\""]"""), (await AskAsync(app, "born"), await AskAsync(app, "answers.map((a) => a.error)")));
+        await UntilAsync(app, "states.length > 1 && answers.some((a) => a.id === 5)", 10);
+        Assert.Equal((born, """["this app can't \"nothing\""]"""), (await AskAsync(app, "born"), await AskAsync(app, "answers.filter((a) => a.id === 5).map((a) => a.error)")));
         Assert.InRange(int.Parse(await AskAsync(app, "states.length")), 2, 3); // not twice as many
     }
 

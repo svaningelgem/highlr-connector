@@ -34,6 +34,15 @@ public sealed class NewestAgainTests : IDisposable
     }
 
     [Fact]
+    public async Task ItIsLoadedOnceTooHoweverOftenItsAskedFor()
+    {
+        gitHub.Publish("99.0.3", key);
+        using var http = new HttpClient(gitHub);
+        var newest = new Newest(scratch.Folder, new Releases(Url, Convert.ToBase64String(key.ExportSubjectPublicKeyInfo())));
+        Assert.Same(await newest.GetAsync(http), await newest.GetAsync(http)); // what's loaded stays in memory
+    }
+
+    [Fact]
     public async Task OneThatIsNoGoodAnyMoreIsDownloadedAgain()
     {
         gitHub.Publish("99.0.1", key);

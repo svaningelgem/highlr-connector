@@ -19,7 +19,9 @@ public sealed record Game(string Name, string Exe = "", string WindowClass = "",
     public Window? In(IEnumerable<Window> windows) => windows.Where(Owns).MaxBy(window => window.Area);
 }
 
-/// <summary>The games on this PC: those known here, and what Steam and Epic installed, by their own lists.</summary>
+/// <summary>
+/// The games on this PC: those known here, and what Steam and Epic installed, by their own lists. Any Windows user may write there: what can't be right is left out.
+/// </summary>
 public sealed partial class Library(string? steam, string epic)
 {
     /// <summary>Always there. Fortnite draws its own cursor; Minecraft is whichever Java program has its window.</summary>
@@ -53,7 +55,8 @@ public sealed partial class Library(string? steam, string epic)
             foreach (var manifest in Directory.Exists(apps) ? Directory.EnumerateFiles(apps, "appmanifest_*.acf") : [])
             {
                 var app = Entry().Matches(Read(manifest)).DistinctBy(entry => entry.Groups[1].Value).ToDictionary(entry => entry.Groups[1].Value, entry => entry.Groups[2].Value);
-                if (app.TryGetValue("appid", out var id) && app.TryGetValue("name", out var name) && app.TryGetValue("installdir", out var folder) && !Tool().IsMatch(name))
+                if (app.TryGetValue("appid", out var id) && app.TryGetValue("name", out var name) && app.TryGetValue("installdir", out var folder) && !Tool().IsMatch(name)
+                    && !Path.IsPathRooted(folder) && !folder.Contains("..", StringComparison.Ordinal))
                 {
                     yield return new Game(name, Folder: Path.Combine(apps, "common", folder), Start: $"steam://rungameid/{id}");
                 }
@@ -64,7 +67,8 @@ public sealed partial class Library(string? steam, string epic)
     private IEnumerable<Game> Epic() =>
         from manifest in Directory.Exists(epic) ? Directory.EnumerateFiles(epic, "*.item") : []
         let app = EpicApp.In(Read(manifest))
-        where app.AppCategories.Contains("games") && app.DisplayName.Length > 0 && app.InstallLocation.Length > 0
+        where app.AppCategories.Contains("games") && app.DisplayName.Length > 0
+        where Path.IsPathFullyQualified(app.InstallLocation) && !app.InstallLocation.AsSpan().ContainsAny(Path.GetInvalidPathChars())
         select new Game(app.DisplayName, Folder: Path.GetFullPath(app.InstallLocation), Start: $"com.epicgames.launcher://apps/{app.AppName}?action=launch&silent=true");
 
     /// <summary>A list's text; "" when it isn't there, or its launcher is writing it.</summary>
@@ -90,7 +94,7 @@ public sealed partial class Library(string? steam, string epic)
         {
             try
             {
-                return JsonSerializer.Deserialize<EpicApp>(manifest)!;
+                return JsonSerializer.Deserialize<EpicApp>(manifest, MainWindow.Json) ?? new EpicApp(); // no null where there can't be one
             }
             catch (JsonException)
             {

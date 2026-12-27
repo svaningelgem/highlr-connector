@@ -45,6 +45,9 @@ public sealed class Streamer(ObsFolder obs, Site site, Func<bool, List<Window>> 
     /// <summary>How loud everything on the stream is (<see cref="ObsLink.Heard"/>).</summary>
     public event Action<Dictionary<string, double>>? Heard;
 
+    /// <summary>It's on (true), or over.</summary>
+    public event Action<bool>? Went;
+
     /// <summary>It went over to another game.</summary>
     public event Action<Cast>? Switched;
 
@@ -53,6 +56,9 @@ public sealed class Streamer(ObsFolder obs, Site site, Func<bool, List<Window>> 
 
     /// <summary>How it goes, all zero while it starts; null while there's none.</summary>
     public Live? Now { get; private set; }
+
+    /// <summary>How it's made now, of the game it's on; null while there's none.</summary>
+    public Setup? Setup => Now is null ? null : cast!.Setup with { Game = cast.Game.Name };
 
     /// <summary>Whether one starts: OBS isn't streaming yet.</summary>
     public bool Starting => Now is not null && watching.IsCompleted;
@@ -92,6 +98,7 @@ public sealed class Streamer(ObsFolder obs, Site site, Func<bool, List<Window>> 
                 if (await TryAsync(encoder))
                 {
                     began = Stopwatch.GetTimestamp();
+                    Went?.Invoke(true);
                     Watch();
                     return;
                 }
@@ -123,17 +130,27 @@ public sealed class Streamer(ObsFolder obs, Site site, Func<bool, List<Window>> 
         }
 
         var (other, picture) = (cast!.Game != game, cast.Setup.Picture with { Kbps = setup.Picture.Kbps }); // the rest of it stays as it is, once it's on
-        (cast, Now) = (cast with { Game = game, Setup = setup with { Picture = picture } }, Now with { Game = game.Name }); // OBS hears it in WatchAsync
+        (cast, Now) = (cast with { Game = game, Setup = setup with { Picture = picture } }, Now with { Game = game.Name });
+        if (!Starting)
+        {
+            _ = link!.SceneAsync(scene.Of(cast.Setup, game, windows(false))); // at once: a microphone that's muted is. The rest is WatchAsync's
+        }
+
         if (other)
         {
             Switched?.Invoke(cast);
         }
     }
 
-    /// <summary>Stops it.</summary>
+    /// <summary>Stops it. OBS is ended if it doesn't, so nobody stays live.</summary>
     public async Task StopAsync()
     {
-        stopping = true;
+        if (!stopping)
+        {
+            stopping = true;
+            _ = EndLaterAsync(process);
+        }
+
         try
         {
             await (link?.StopAsync() ?? Task.CompletedTask);
@@ -196,6 +213,19 @@ public sealed class Streamer(ObsFolder obs, Site site, Func<bool, List<Window>> 
     /// <summary>Watches the stream that's on, to its end or until it's let go of.</summary>
     public void Watch() => watching = Now is null ? Task.CompletedTask : WatchAsync();
 
+    private static async Task EndLaterAsync(Process? obs)
+    {
+        await Task.Delay(ToClose);
+        try
+        {
+            obs?.Kill(true);
+        }
+        catch (Exception e) when (e is InvalidOperationException or Win32Exception)
+        {
+            // it's closed, as it should be
+        }
+    }
+
     /// <summary>What a program or a line that goes away throws.</summary>
     private static bool Expected(Exception e) =>
         e is IOException or InvalidOperationException or OperationCanceledException or TimeoutException or UnauthorizedAccessException or Win32Exception;
@@ -215,7 +245,8 @@ public sealed class Streamer(ObsFolder obs, Site site, Func<bool, List<Window>> 
             },
         })!;
         together.Add(process);
-        for (var since = Stopwatch.StartNew(); since.Elapsed < ToStream && !stopping && await link.NextAsync() is { } now;)
+        Stopwatch? since = null; // from OBS's first word: beside a game that starts too, it may take long to load
+        while (!stopping && await link.NextAsync() is { } now && (since ??= Stopwatch.StartNew()).Elapsed < ToStream)
         {
             await link.SceneAsync(scene.Of(cast!.Setup, cast.Game, windows(false)));
             if (now is { On: true, Frames: > 0 })
@@ -254,6 +285,7 @@ public sealed class Streamer(ObsFolder obs, Site site, Func<bool, List<Window>> 
             Error = stopping ? "" : "OBS closed by itself.";
         }
 
+        Went?.Invoke(false);
         await CloseAsync();
         Now = null;
     }
@@ -310,5 +342,6 @@ public sealed class Streamer(ObsFolder obs, Site site, Func<bool, List<Window>> 
         process?.Kill(true);
         process?.Dispose();
         (link, process) = (null, null);
+        ObsSettings.Forget(obs.Path);
     }
 }

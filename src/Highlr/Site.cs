@@ -41,8 +41,9 @@ public sealed record Site(Uri Address)
         heard.EnsureSuccessStatusCode();
     }
 
-    /// <summary>Whether a stream may go to a server: the site's own, encrypted.</summary>
-    public bool Takes(string server) => Uri.TryCreate(server, UriKind.Absolute, out var there) && (there.Scheme, there.Host) == ("rtmps", Address.Host);
+    /// <summary>Whether a stream may go to a server: the site's own, encrypted. Not with a name before an @: OBS takes that for the server.</summary>
+    public bool Takes(string server) =>
+        Uri.TryCreate(server, UriKind.Absolute, out var there) && (there.Scheme, there.Host, there.UserInfo) == ("rtmps", Address.Host, "");
 }
 
 /// <summary>What a page asks for, by the name it does that with (<see cref="MainWindow"/>), and with a number when it wants an answer.</summary>
@@ -67,6 +68,18 @@ internal sealed record Keep(JsonObject Settings);
 /// <summary>A shortcut to the app in one of its <see cref="Shortcut.Places"/>: to be there, or gone from there.</summary>
 internal sealed record PutShortcut(string Place, bool There);
 
+/// <summary>The keys to listen to from now on, by the page's names for them.</summary>
+internal sealed record HearKeys(Dictionary<string, Key> Keys);
+
+/// <summary>One of them was pressed.</summary>
+internal sealed record KeyPressed(string Name)
+{
+    public string Type => "key";
+}
+
+/// <summary>A sound for the player: a WAV file, in base 64.</summary>
+internal sealed record Play(string Sound);
+
 /// <summary>A microphone to listen to, as it would be on a stream.</summary>
 internal sealed record Listen(Source Source);
 
@@ -77,12 +90,12 @@ internal sealed record Answer(long Id, string Error)
 }
 
 /// <summary>
-/// What the page hears each second: the app and what it can do, OBS, what's on this PC, where there's a shortcut to the app, what's kept here for the page,
-/// the stream, what went wrong.
+/// What the page hears each second: the app and what it can do, OBS, what's on this PC, where there's a shortcut to the app, which keys are listened to, what's
+/// kept here for the page, the stream and how that's made, what went wrong.
 /// </summary>
 internal sealed record State(
     string Version, IReadOnlyCollection<string> Can, ObsState Obs, Pc Pc, IReadOnlyList<GameState> Games, string Front, IReadOnlyList<ProgramState> Programs, bool Voices,
-    IReadOnlyDictionary<string, bool> Shortcuts, JsonObject Kept, Live? Live, string Error)
+    IReadOnlyDictionary<string, bool> Shortcuts, IReadOnlyList<string> Keys, JsonObject Kept, Live? Live, Setup? Setup, string Error)
 {
     public string Type => "state";
 }

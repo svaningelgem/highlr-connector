@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Media;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text.Json;
@@ -22,6 +23,12 @@ namespace Highlr;
 /// </summary>
 internal sealed partial class MainWindow
 {
+    /// <summary>What the window is called, or begins with while a stream is on.</summary>
+    internal const string Name = "Highlr";
+
+    /// <summary>Where what went wrong in the app is kept.</summary>
+    internal static readonly string Errors = Path.Combine(Program.Home, "errors.txt");
+
     /// <summary>How the page and the app write what they say to each other.</summary>
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
@@ -36,6 +43,7 @@ internal sealed partial class MainWindow
     private readonly ObsFolder obs = new(Program.Home, ObsBuild.Current);
     private readonly Streamer streamer;
     private readonly WayBack wayBack = new();
+    private readonly Keys keys = new();
     private readonly Dictionary<string, Func<JsonElement, Task>> can;
     private readonly string version = typeof(MainWindow).Assembly.GetName().Version!.ToString(3);
     private readonly List<string> cards = Hardware.GraphicsCards();
@@ -56,6 +64,8 @@ internal sealed partial class MainWindow
             ["hello"] = _ => HelloAsync(),
             ["keep"] = asked => Done(() => Remember(Read<Keep>(asked).Settings)),
             ["shortcut"] = asked => Done(() => Put(Read<PutShortcut>(asked))),
+            ["keys"] = asked => Done(() => keys.Listen(Read<HearKeys>(asked).Keys)),
+            ["play"] = asked => Done(() => Sound(new MemoryStream(Convert.FromBase64String(Read<Play>(asked).Sound)))),
             ["listen"] = asked => ListenAsync(Read<Listen>(asked).Source),
             ["start"] = asked => StartAsync(Read<Start>(asked)),
             ["change"] = asked => Done(() => ChangeTo(Read<Change>(asked).Setup)),
@@ -66,15 +76,23 @@ internal sealed partial class MainWindow
         streamer = new Streamer(obs, site, Desktop.Windows) { Follows = Follows };
         streamer.Switched += async cast => await TellAsync(cast);
         streamer.Heard += loudest => Tell(Level.Of(loudest));
+        streamer.Went += on =>
+        {
+            Sounded(on ? "live.wav" : "over.wav"); // the app's own: whatever a page says, or doesn't, the player hears it
+            Named();
+        };
         streamer.GameClosed += () =>
         {
-            if (browser.Source?.AbsoluteUri != site.Live)
+            WithBrowser(core =>
             {
-                browser.CoreWebView2?.Navigate(site.Live); // the page that says so
-            }
-
+                if (core.Source != site.Live)
+                {
+                    core.Navigate(site.Live); // the page that says so
+                }
+            });
             ComeUp();
         };
+        keys.Heard += name => Tell(new KeyPressed(name));
         wayBack.Connected += word => Window.BeginInvoke(() => Take(word));
         second.Tick += async (_, _) => await LookAsync();
     }
@@ -86,6 +104,7 @@ internal sealed partial class MainWindow
     public static MainWindow Open(Site site)
     {
         var app = new MainWindow(site, new Form { ClientSize = new Size(1100, 860), StartPosition = FormStartPosition.CenterScreen });
+        ObsSettings.Forget(app.obs.Path); // one the app couldn't clean up, when it crashed
         app.Attach();
         app.Window.Load += async (_, _) =>
         {
@@ -148,8 +167,17 @@ internal sealed partial class MainWindow
         catch (Exception e)
         {
             Attach();
-            await streamer.GoOnAsync(all);
-            streamer.Watch();
+            try
+            {
+                await streamer.GoOnAsync(all);
+                streamer.Watch();
+            }
+            catch
+            {
+                ((Process)all["obs"]).Kill(true); // it says nothing to this one either: nobody could stop it
+                streamer.Error = "OBS closed by itself.";
+            }
+
             throw new InvalidOperationException($"Version {another.GetName().Version!.ToString(3)} doesn't work here: {e.Message}", e);
         }
 
@@ -173,8 +201,11 @@ internal sealed partial class MainWindow
     private void Attach()
     {
         gone = false;
+        Application.ThreadException += Note; // in the place of an older version's: there's one
         using var icon = typeof(MainWindow).Assembly.GetManifestResourceStream("highlr.ico")!;
-        (Window.Text, Window.Icon, Window.MinimumSize, Window.BackColor) = ("Highlr", new Icon(icon), new Size(720, 600), Color.FromArgb(13, 14, 20));
+        (Window.Icon, Window.MinimumSize, Window.BackColor) = (new Icon(icon), new Size(720, 600), Color.FromArgb(13, 14, 20));
+        Named();
+        Application.AddMessageFilter(keys);
         Window.Activated += Back;
         Window.FormClosing += AskFirst;
         if (browser.CoreWebView2 is { } core)
@@ -190,6 +221,8 @@ internal sealed partial class MainWindow
     {
         second.Stop();
         (gone, listens) = (true, default); // it doesn't listen to the microphone any more either
+        keys.Listen(new Dictionary<string, Key>());
+        Application.RemoveMessageFilter(keys);
         Window.Activated -= Back;
         Window.FormClosing -= AskFirst;
         var core = browser.CoreWebView2;
@@ -198,7 +231,19 @@ internal sealed partial class MainWindow
         core.NewWindowRequested -= OpenOutside;
         core.WebMessageReceived -= Hear;
         core.ProcessFailed -= Mend;
+        core.PermissionRequested -= Refuse;
+        core.ScreenCaptureStarting -= Refuse;
     }
+
+    /// <summary>What nobody saw coming: no box over the game, the app goes on.</summary>
+    private static void Note(object? sender, ThreadExceptionEventArgs thrown)
+    {
+        Directory.CreateDirectory(Program.Home);
+        File.AppendAllText(Errors, $"{DateTime.Now:s} {thrown.Exception}{Environment.NewLine}{Environment.NewLine}");
+    }
+
+    /// <summary>The window says it when a stream is on.</summary>
+    private void Named() => Window.Text = streamer.Now is { } live ? $"{Name} is live: {live.Game}" : Name;
 
     private void Attach(CoreWebView2 core)
     {
@@ -210,7 +255,20 @@ internal sealed partial class MainWindow
         core.NewWindowRequested += OpenOutside;
         core.WebMessageReceived += Hear;
         core.ProcessFailed += Mend;
+        core.PermissionRequested += Refuse;
+        core.ScreenCaptureStarting += Refuse;
     }
+
+    /// <summary>No page gets the camera, the microphone or the screen, whatever the player would say to that: only a stream has them.</summary>
+    private static void Refuse(object? sender, CoreWebView2PermissionRequestedEventArgs asked)
+    {
+        if (asked.PermissionKind is CoreWebView2PermissionKind.Camera or CoreWebView2PermissionKind.Microphone)
+        {
+            asked.State = CoreWebView2PermissionState.Deny;
+        }
+    }
+
+    private static void Refuse(object? sender, CoreWebView2ScreenCaptureStartingEventArgs asked) => asked.Cancel = true;
 
     [GeneratedRegex(@" HighlrApp/\S+")]
     private static partial Regex AppInAgent();
@@ -462,12 +520,15 @@ internal sealed partial class MainWindow
                     [.. Scene.Programs.Select(program => new ProgramState(program.Key, windows.Any(program.Value) || streamer.Hears(program.Key)))],
                     Voices,
                     Shortcut.Places.ToDictionary(place => place.Key, place => place.Value.IsThere),
+                    keys.Names,
                     kept,
                     streamer.Now,
+                    streamer.Setup,
                     streamer.Error);
             });
             if (!gone)
             {
+                Named();
                 Tell(state);
             }
         }
@@ -478,11 +539,30 @@ internal sealed partial class MainWindow
     }
 
     /// <summary>Tells the page something, if it's one of the site's.</summary>
-    private void Tell<T>(T word)
+    private void Tell<T>(T word) => WithBrowser(core =>
     {
-        if (browser.Source is { } page && site.Owns(page.AbsoluteUri))
+        if (site.Owns(core.Source))
         {
-            browser.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(word, Json));
+            core.PostWebMessageAsJson(JsonSerializer.Serialize(word, Json));
+        }
+    });
+
+    /// <summary>
+    /// Does something in the browser, if it's there. It may just have crashed (<see cref="Mend"/> makes another one then), and that's no reason for whoever
+    /// watches the stream to stop.
+    /// </summary>
+    private void WithBrowser(Action<CoreWebView2> act)
+    {
+        try
+        {
+            if (browser.CoreWebView2 is { } core)
+            {
+                act(core);
+            }
+        }
+        catch (Exception e) when (e is InvalidOperationException or COMException)
+        {
+            // it's gone
         }
     }
 
@@ -497,7 +577,7 @@ internal sealed partial class MainWindow
             await (can.TryGetValue(asked.Type, out var how) ? how(said) : throw new ArgumentException($"this app can't \"{asked.Type}\""));
         }
         catch (Exception e) when (e is JsonException or ArgumentException or InvalidOperationException or FormatException or IOException
-            or UnauthorizedAccessException or COMException)
+            or UnauthorizedAccessException or COMException or TimeoutException)
         {
             error = e.Message;
         }
@@ -528,6 +608,14 @@ internal sealed partial class MainWindow
     {
         Kept.Save(Program.Home, settings);
         kept = settings;
+    }
+
+    private static void Sounded(string its) => Sound(typeof(MainWindow).Assembly.GetManifestResourceStream(its)!);
+
+    private static void Sound(Stream file)
+    {
+        var player = new SoundPlayer(file);
+        _ = Task.Run(player.PlaySync); // not Play: that lets go of the sound while Windows still plays it
     }
 
     private static void Put(PutShortcut asked)
@@ -586,7 +674,13 @@ internal sealed partial class MainWindow
             listening = true;
             await Ear.ListenAsync(
                 () => streamer.Now is null && DateTime.UtcNow < listens.Until ? listens.Source : null,
-                new Progress<double>(loudest => Tell(Level.Of(new Dictionary<string, double> { [listens.Source.Name] = loudest }))));
+                new Progress<double>(loudest =>
+                {
+                    if (listens.Source is { } heard) // else another version of the app has taken over meanwhile
+                    {
+                        Tell(Level.Of(new Dictionary<string, double> { [heard.Name] = loudest }));
+                    }
+                }));
             listening = false;
         }
     }

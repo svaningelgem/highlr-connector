@@ -43,6 +43,24 @@ public static class ObsSettings
     /// <summary>The profile's, the scene's and its collection's name.</summary>
     public const string Name = "Highlr";
 
+    private const string Service = "service.json";
+
+    /// <summary>Leaves no stream key behind in OBS's folder, once it's done with it.</summary>
+    public static void Forget(string obs)
+    {
+        try
+        {
+            if (Path.Combine(obs, "config", "obs-studio", "basic", "profiles", Name, Service) is var key && File.Exists(key))
+            {
+                File.Delete(key);
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // OBS still has it: after the next stream then
+        }
+    }
+
     /// <summary>The app's script in OBS.</summary>
     public static Stream Script() => typeof(ObsSettings).Assembly.GetManifestResourceStream("highlr.lua")!;
 
@@ -70,7 +88,7 @@ public static class ObsSettings
         }
 
         WriteJson(Path.Combine(profile, "streamEncoder.json"), settings);
-        WriteJson(Path.Combine(profile, "service.json"), new { type = "rtmp_custom", settings = new { server = cast.Server, key = cast.Key, use_auth = false } });
+        WriteJson(Path.Combine(profile, Service), new { type = "rtmp_custom", settings = new { server = cast.Server, key = cast.Key, use_auth = false } });
         using (var ours = Script())
         using (var file = File.Create(script))
         {

@@ -33,7 +33,7 @@ public sealed class HandOverTests : IDisposable
     private readonly List<string> heard = [];
     private readonly CancellationTokenSource over = new();
     private readonly Scratch scratch = new();
-    private volatile bool on = true;
+    private volatile bool on = true, deaf;
 
     public HandOverTests() =>
         (there, obs) = (new NamedPipeClientStream(".", link.Name, PipeDirection.InOut, PipeOptions.Asynchronous), Process.GetProcessById(given.Id));
@@ -57,6 +57,7 @@ public sealed class HandOverTests : IDisposable
         Assert.InRange(first.Now!.Seconds, 754, 760);
         Assert.InRange(first.Now.Closing!.Value, 50, 65.5); // its game was closed: it still waits for that, as long as it would have
         Assert.True(first.Hears("Discord")); // it sits next to the clock now
+        Assert.Equal("Minecraft", first.Setup!.Game); // it went over to that, from the one it began with: a page that changes this goes on with it
         Assert.Contains("Minecraft 1.21:GLFW30:javaw.exe", Assert.Single(heard));
         first.Change(Library.Known[1], PageSays.Setup with { Picture = PageSays.Setup.Picture with { Kbps = 5000 } });
 
@@ -114,6 +115,23 @@ public sealed class HandOverTests : IDisposable
     }
 
     [Fact]
+    public async Task AnObsThatDoesNotStopIsClosed()
+    {
+        deaf = true;
+        var key = scratch.Write($"obs-{ObsBuild.Current.Version}/config/obs-studio/basic/profiles/Highlr/service.json", PageSays.Key);
+        var app = Version();
+        await app.GoOnAsync(await OnAsync(60));
+        app.Watch();
+        await app.StopAsync();
+        for (var i = 0; i < 150 && app.Now is not null; i++)
+        {
+            await Task.Delay(100, TestContext.Current.CancellationToken);
+        }
+
+        Assert.Equal((null, true, false), (app.Now, obs.HasExited, File.Exists(key))); // nor does the stream key stay behind
+    }
+
+    [Fact]
     public void WhatOneVersionWritesTheNextReads()
     {
         var written = JsonSerializer.Serialize(JsonSerializer.Deserialize<SoFar>(Words, MainWindow.Json), MainWindow.Json);
@@ -150,11 +168,13 @@ public sealed class HandOverTests : IDisposable
         try
         {
             await using var says = new StreamWriter(there, leaveOpen: true) { AutoFlush = true };
-            for (long bytes = 754_000_000, frames = 45252; !over.IsCancellationRequested; bytes += 100_000, frames += 6)
+            for (long bytes = 754_000_000, frames = 45252; !obs.HasExited; bytes += 100_000, frames += 6)
             {
                 await says.WriteAsync($"loud {{\"Mic\":50000}}\n{(on ? 1 : 0)} 0 {bytes} 3 {frames}\n");
                 await Task.Delay(100, over.Token);
             }
+
+            await there.DisposeAsync(); // that goes with it
         }
         catch (Exception e) when (e is IOException or OperationCanceledException or ObjectDisposedException)
         {
@@ -170,7 +190,7 @@ public sealed class HandOverTests : IDisposable
             while (await hears.ReadLineAsync(over.Token) is { } order)
             {
                 heard.Add(order);
-                if (order == "stop")
+                if (order == "stop" && !deaf)
                 {
                     on = false;
                     await Task.Delay(300, over.Token);

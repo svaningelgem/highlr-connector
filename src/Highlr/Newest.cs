@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Reflection;
 using System.Runtime.Loader;
 using System.Runtime.Versioning;
@@ -20,6 +21,9 @@ public sealed record Releases(string Url, string Key)
 /// </summary>
 public sealed class Newest(string home, Releases releases)
 {
+    /// <summary>What was loaded, by its hash: it stays in memory, so no release is loaded twice.</summary>
+    private static readonly ConcurrentDictionary<string, Assembly> Loaded = new();
+
     private readonly string kept = Path.Combine(home, "Highlr.dll"), etag = Path.Combine(home, "Highlr.dll.etag");
 
     /// <summary>
@@ -75,7 +79,9 @@ public sealed class Newest(string home, Releases releases)
 
     /// <summary>A release's code, to run; null when it isn't signed with the key, or needs a newer .NET than Highlr.exe has.</summary>
     private Assembly? Opened(byte[] code, byte[] signature) =>
-        Signed(code, signature) && new Beside().LoadFromStream(new MemoryStream(code)) is var signed && Fits(signed) ? signed : null;
+        Signed(code, signature)
+        && Loaded.GetOrAdd(Convert.ToHexString(SHA256.HashData(code)), _ => new Beside().LoadFromStream(new MemoryStream(code))) is var signed
+        && Fits(signed) ? signed : null;
 
     private bool Signed(byte[] code, byte[] signature)
     {

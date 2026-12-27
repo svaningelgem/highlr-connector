@@ -55,8 +55,15 @@ public static class Program
         using var only = new Mutex(true, "Highlr.App", out var first);
         if (!first)
         {
-            var newer = Published && installed.IsOlderThan(Environment.ProcessPath!);
-            MessageBox.Show($"Highlr is open already.{(newer ? " Close it, and open this one again: it's newer." : "")}", "Highlr");
+            if (Published && installed.IsOlderThan(Environment.ProcessPath!))
+            {
+                MessageBox.Show("Highlr is open already. Close it, and open this one again: it's newer.", "Highlr");
+            }
+            else if (Desktop.Windows().Find(window => window.IsApp) is { } open)
+            {
+                Desktop.Raise(open);
+            }
+
             return;
         }
 

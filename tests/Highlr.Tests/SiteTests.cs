@@ -38,6 +38,8 @@ public sealed class SiteTests : IDisposable
     [Theory]
     [InlineData("rtmp://highlr.example:1936/live", Key)]
     [InlineData("rtmps://elsewhere.org:1936/live", Key)]
+    [InlineData("rtmps://elsewhere.org:443@highlr.example/live", Key)] // OBS reads the first name there as the server, .NET the last
+    [InlineData("rtmps://highlr.example\\@elsewhere.org/live", Key)]
     [InlineData("", Key)]
     [InlineData(Server, "key with\nmore")]
     [InlineData(Server, "")]
@@ -71,13 +73,15 @@ public sealed class SiteTests : IDisposable
     {
         var pc = new Pc("10.0", [], [new(2560, 1440, true)], [new("Headset", "{a}")]);
         var state = new State("1.0.0", ["start"], new(true, 100, ""), pc, [new("Fortnite", true, true)], "Fortnite", [new("Discord", false)], false,
-            new Dictionary<string, bool> { ["menu"] = true, ["desktop"] = false }, new() { ["gain"] = 3 }, null, "");
+            new Dictionary<string, bool> { ["menu"] = true, ["desktop"] = false }, ["mute"], new() { ["gain"] = 3 }, null, PageSays.Setup with { Sources = [] }, "");
         Assert.True(JsonNode.DeepEquals(
             JsonNode.Parse("""
                 {"type": "state", "version": "1.0.0", "can": ["start"], "obs": {"ready": true, "percent": 100, "error": ""},
                  "pc": {"windows": "10.0", "cards": [], "screens": [{"width": 2560, "height": 1440, "main": true}], "microphones": [{"name": "Headset", "id": "{a}"}]},
                  "games": [{"name": "Fortnite", "running": true, "known": true}], "front": "Fortnite", "programs": [{"name": "Discord", "there": false}],
-                 "voices": false, "shortcuts": {"menu": true, "desktop": false}, "kept": {"gain": 3}, "live": null, "error": ""}
+                 "voices": false, "shortcuts": {"menu": true, "desktop": false}, "keys": ["mute"], "kept": {"gain": 3}, "live": null,
+                 "setup": {"game": "Fortnite", "sources": [], "picture": {"width": 1920, "height": 1080, "fps": 60, "kbps": 8000, "encoders": {}}, "follow": 0, "closing": 120},
+                 "error": ""}
                 """),
             JsonSerializer.SerializeToNode(state, MainWindow.Json)));
     }

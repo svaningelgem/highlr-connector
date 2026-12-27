@@ -22,11 +22,14 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false # only the last step may write to the repository
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
+      # before the tests: nothing of theirs, or of their packages, gets into it. Its file version is when it was made: the newest one stays on a PC
+      - run: dotnet publish src/Highlr -o artifacts -p:FileVersion=$(Get-Date -AsUTC -Format yyyy.M.d.Hmm)
       - run: dotnet test -c Release
-      - run: dotnet publish src/Highlr -o artifacts -p:FileVersion=$(Get-Date -AsUTC -Format yyyy.M.d.Hmm) # when it was made: the newest one stays on a PC
       - working-directory: artifacts
         shell: bash
         run: |

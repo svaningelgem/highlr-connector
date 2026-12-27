@@ -31,6 +31,9 @@ first time: choose More info, Run anyway.
   seconds. Your browser and your desktop never get on the stream that way, and Minecraft waits for your click while its voice chat is on.
 - **Change your mind while you're live**: the title, the microphone and how loud it is, how loud the game is, the picture's quality, or mute
   yourself. The stream goes on meanwhile, without a break. A voice that gets too loud is held back before it distorts.
+- **Mute yourself or clip that without leaving your game**: pick a key for each under the ⚙ at the top right. "Clip that" makes a clip of the last half
+  minute, in any game. A soft sound says it worked; your viewers don't hear it.
+- **You hear when you're live**, and when it's over, whoever started it: from your phone, say. The window's title says it too.
 - **Close the game and the stream stops**, two minutes later: the app shows itself with the time left. A game that crashed can come
   back in the meantime, or you keep the stream on with a button.
 - **The video** is made by your graphics card (NVIDIA, AMD or Intel): 1080p at 60 frames per second, 12 Mbit/s, or
@@ -48,6 +51,7 @@ Everything is in `%LOCALAPPDATA%\Highlr`; to remove the app, delete that folder 
 | `obs-<version>` | OBS Studio, downloaded the first time from its makers' own release and checked against the hash in the app. It starts when you go live and closes when you stop, with settings of its own: an OBS you installed yourself isn't touched. Close yours while you stream with Highlr, because only one can capture the game. |
 | `browser` | The website's cookies: they keep you logged in. |
 | `Highlr.dll`, and with `.sig` and `.etag` | The app's newest code, its signature, and which one it is. Each time you open the app it asks this repository for its latest release. If that's another one, the app downloads it (0.3 MB), and runs it if it's signed with Highlr's key. With "Update while it's open" ticked, under the ⚙, it does so at once when there's a new one, during a stream too. |
+| `errors.txt` | What went wrong inside the app, if anything ever did: for whoever helps you. |
 | `settings.json` | What the Go live tab keeps on this PC: the microphone you used last and how loud it goes, how loud the game is, the picture's quality, which boxes you ticked. |
 
 If the app closes or crashes, its OBS closes too, so a stream never goes on without a way to stop it.
@@ -77,6 +81,7 @@ Highlr.exe --site https://example.com      # another server than highlr.com
 | `Follower`, `Closing` | when the player went over to another game, or closed the one that's streamed |
 | `ObsFolder`, `ObsSettings` | OBS's download, and the profile written before each stream |
 | `ObsLink`, `highlr.lua` | the line to OBS, a pipe: a script in it makes the scene what it's told, and says how the stream goes and how loud everything on it is |
+| `Keys` | the keys that are heard while a game is in front |
 | `Ear`, `Loudness` | how loud the microphone is while there's no stream, and what OBS's filters would make of that |
 | `Games`, `Hardware`, `Desktop` | the games, microphones, graphics cards and windows of this PC |
 
@@ -97,6 +102,8 @@ one with `window.chrome.webview.postMessage`:
 | `{"type": "stop"}` | Stops the stream. |
 | `{"type": "stay"}` | Goes on without the game that was closed. |
 | `{"type": "update"}` | Goes on as the newest release, if that's another one: in the same window, with the same page and the stream that's on. When that one doesn't work here, or has to wait, this one goes on and says why. |
+| `{"type": "keys", "keys": {"mute": {"code": 120, "with": 0}}}` | Listens to these keys from now on, whatever is in front, and to none of those before. Each by a name of the page's: `code` is Windows' number for the key, `with` the sum of Alt (1), Ctrl (2), Shift (4) and the Windows key (8). None that writes something, eight at most. |
+| `{"type": "play", "sound"}` | Plays a sound to the player: a WAV file in base 64. The stream doesn't have it. |
 | `{"type": "listen", "source"}` | Says how loud that microphone would be on a stream, for the next 10 seconds: the page asks again as long as it shows it. |
 
 With an `"id": 7` the app answers once it's done: `{"type": "answer", "id": 7, "error": ""}`, or why it couldn't.
@@ -127,19 +134,21 @@ A setup is all there is to a stream:
 The app tells the page this each second, and the site's server gets it from there, for the Go live tab in another browser:
 
 ```json
-{"type": "state", "version": "1.2.0", "can": ["hello", "keep", "shortcut", "listen", "start", "change", "stay", "stop", "update"],
+{"type": "state", "version": "1.2.0", "can": ["hello", "keep", "shortcut", "keys", "play", "listen", "start", "change", "stay", "stop", "update"],
  "obs": {"ready": false, "percent": 43.4, "error": ""},
  "pc": {"windows": "10.0.19045.0", "cards": ["PCI\\VEN_10DE&DEV_2684"], "screens": [{"width": 2560, "height": 1440, "main": true}],
         "microphones": [{"name": "Windows' default microphone", "id": "default"}]},
  "games": [{"name": "Minecraft", "running": true, "known": true}], "front": "Minecraft",
- "programs": [{"name": "Discord", "there": true}], "voices": false, "shortcuts": {"menu": true, "desktop": false}, "kept": {}, "error": "",
+ "programs": [{"name": "Discord", "there": true}], "voices": false,
+ "shortcuts": {"menu": true, "desktop": false}, "keys": ["mute"], "kept": {}, "error": "", "setup": {"game": "Minecraft", "sources": [...]},
  "live": {"game": "Minecraft", "seconds": 12.5, "kbps": 12021, "dropped": 0, "frames": 750, "reconnecting": false, "closing": null, "trouble": ""}}
 ```
 
 `can` has the functions this app knows. `front` is the running game whose window is the nearest to the front. A program that's
-`there` can be heard: it has a window, or had one during this stream. `voices`: Minecraft's own voice chat is on. `live` is null
-while there's no stream, and all zero while one starts; its `closing` has the seconds before it stops, once its game was closed; its
-`trouble` what OBS couldn't do of the setup, a filter that needs another graphics card say.
+`there` can be heard: it has a window, or had one during this stream. `voices`: Minecraft's own voice chat is on. `keys` has those that
+are listened to. `live` is null while there's no stream, and all zero while one starts; its `closing` has the seconds before it stops, once
+its game was closed; its `trouble` what OBS couldn't do of the setup, a filter that needs another graphics card say. `setup` is how the
+stream that's on is made, whole, for a page to send back changed; null without one.
 
 How loud everything is comes 20 times a second, during a stream as it goes out: the loudest sample of each source since the last
 time, in dB; -100 is nothing at all, or muted.
@@ -147,6 +156,8 @@ time, in dB; -100 is nothing at all, or muted.
 ```json
 {"type": "level", "db": {"Mic": -23.4, "Game sound": -31}}
 ```
+
+A key that's pressed: `{"type": "key", "name": "mute"}`.
 
 When the stream goes over to another game, the app tells the site itself, whatever page is open: `POST /start` with `game=`, the
 stream key in `X-Highlr-Key`.

@@ -1,3 +1,4 @@
+using System.IO.Enumeration;
 using System.Runtime.InteropServices;
 
 namespace Highlr;
@@ -10,6 +11,11 @@ public sealed record Window(nint Handle, int Process, string Program, string Cla
 {
     /// <summary>The program's file name: how OBS finds a game's window.</summary>
     public string Exe => Path.GetFileName(Program);
+
+    /// <summary>Whether it's this app's, open already.</summary>
+    public bool IsApp =>
+        Title.StartsWith(MainWindow.Name, StringComparison.Ordinal) && Class.StartsWith("WindowsForms10.", StringComparison.Ordinal)
+        && FileSystemName.MatchesSimpleExpression("Highlr*.exe", Exe);
 
     /// <summary>The window as OBS names one: title:class:program, their own colons written otherwise.</summary>
     public string ForObs => $"{Encoded(Title)}:{Encoded(Class)}:{Encoded(Exe)}";
@@ -62,11 +68,8 @@ internal static partial class Desktop
     /// <summary>Asks a window to close, as its own X does.</summary>
     public static void Close(Window window) => PostMessageW(window.Handle, CloseMessage, 0, 0);
 
-    /// <summary>
-    /// Gives a window the focus, opened again if it was minimized: Windows allows that only while this app has it. No program takes it
-    /// from there until <see cref="Release"/>, or a click on another window.
-    /// </summary>
-    public static void Focus(Window window)
+    /// <summary>Gives a window the focus, opened again if it was minimized: Windows allows that only to who has it, or was just started by the player.</summary>
+    public static void Raise(Window window)
     {
         if (IsIconic(window.Handle))
         {
@@ -74,6 +77,12 @@ internal static partial class Desktop
         }
 
         SetForegroundWindow(window.Handle);
+    }
+
+    /// <summary>The same, and no program takes the focus from there until <see cref="Release"/>, or a click on another window.</summary>
+    public static void Focus(Window window)
+    {
+        Raise(window);
         LockSetForegroundWindow(Locked);
     }
 

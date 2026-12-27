@@ -43,6 +43,7 @@ internal sealed partial class Scene(Site site)
     public static Setup Checked(Setup setup, Site site, IReadOnlyCollection<Microphone> microphones)
     {
         Distinct(setup.Sources.Select(source => source.Name));
+        Must(setup.Sources.Count(source => source.Kind == "microphone") < 2, "a stream has one microphone"); // another may be all this PC plays
         var picture = setup.Picture;
         Must(
             picture is { Width: >= 320 and <= Widest, Height: >= 180 and <= Highest, Fps: >= 10 and <= 240, Kbps: >= 500 and <= 100_000 },
@@ -51,6 +52,7 @@ internal sealed partial class Scene(Site site)
         foreach (var more in picture.Encoders.Values)
         {
             Plain(more);
+            Must(more.All(setting => !setting.Key.EndsWith("opts", StringComparison.OrdinalIgnoreCase)), "an encoder's own words may name a file"); // x264opts
         }
 
         return setup with { Sources = [.. setup.Sources.Select(source => Checked(source, site, microphones))] };

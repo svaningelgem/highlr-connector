@@ -10,6 +10,9 @@ internal static class Ear
 
     private static readonly TimeSpan Moment = TimeSpan.FromMilliseconds(50), Later = TimeSpan.FromSeconds(1);
 
+    /// <summary>Windows' list of them. No class of our own: a process gets the same list each time, also from another version of the app, whose class it'd be.</summary>
+    private static readonly Type Devices = Type.GetTypeFromCLSID(new Guid("BCDE0395-E52F-467C-8E3D-C4579291692E"))!;
+
     /// <summary>
     /// Listens to a microphone, with the filters it would have on a stream, until there's none to listen to. What's told is the loudest sample of each
     /// moment: 1 is as loud as can be, 0 is nothing, also from a microphone that can't be opened: it's unplugged, kept by another program, or shut off in
@@ -35,10 +38,6 @@ internal static class Ear
             }
         }
     });
-
-    [ComImport]
-    [Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
-    private class Devices;
 
     [ComImport]
     [Guid("A95664D2-9614-4F35-A746-DE8DB63617E6")]
@@ -120,7 +119,7 @@ internal static class Ear
 
         public Open(string id)
         {
-            var devices = (IDevices)new Devices();
+            var devices = (IDevices)Activator.CreateInstance(Devices)!;
             // Windows' own is the one for calls, as it is for OBS. Opened by its id: by that role, Windows takes it for a call and turns the game down
             var device = devices.GetDevice(id == Microphone.Default.Id ? devices.GetDefaultAudioEndpoint(Capture, Calls).GetId() : id);
             client = (IAudioClient)device.Activate(typeof(IAudioClient).GUID, Anywhere, 0);

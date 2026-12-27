@@ -150,6 +150,10 @@ public sealed class SceneTests
         Refused($$"""{"name": "Game", "kind": "game", "{{what}}": {{much}}}""");
         Assert.Throws<ArgumentException>(() => Checked(PageSays.Setup with { Closing = 1e300 }));
         Assert.Throws<ArgumentException>(() => Checked(PageSays.Setup with { Follow = -1 }));
+        var two = new[] { "Mic", "Another" }.Select(name => PageSays.Read<Source>($$"""{"name": "{{name}}", "kind": "microphone"}"""));
+        Assert.Throws<ArgumentException>(() => Checked(PageSays.Setup with { Sources = [.. two] })); // one of them may be all this PC plays
+        var dumps = PageSays.Setup.Picture with { Encoders = new() { ["obs_x264"] = new() { ["x264opts"] = "dump-yuv=a" } } }; // a file, though it has no path
+        Assert.Throws<ArgumentException>(() => Checked(PageSays.Setup with { Picture = dumps }));
     }
 
     [Fact]
