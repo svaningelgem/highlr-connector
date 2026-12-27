@@ -59,6 +59,14 @@ public static class Program
             return;
         }
 
+        if (Published)
+        {
+            foreach (var place in Shortcut.Everywhere)
+            {
+                place.Mend(Environment.ProcessPath!); // the player may have made one to a download, which can be deleted then
+            }
+        }
+
         Application.Run(new MainWindow(new Site(new Uri(args is ["--site", var address, ..] ? address : "https://highlr.com"))));
     }
 }

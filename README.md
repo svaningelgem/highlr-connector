@@ -44,7 +44,7 @@ Everything is in `%LOCALAPPDATA%\Highlr`; to remove the app, delete that folder 
 
 | | |
 |---|---|
-| `Highlr.exe` | The app. This is the one that runs, whichever Highlr.exe you open: a newer one, a download say, is copied here first, whatever it's called there. |
+| `Highlr.exe` | The app. This is the one that runs, whichever Highlr.exe you open: a newer one, a download say, is copied here first, whatever it's called there. A shortcut you made to a download, on your desktop, in your Start menu or on your taskbar, leads here from then on. |
 | `obs-<version>` | OBS Studio, downloaded the first time from its makers' own release and checked against the hash in the app. It starts when you go live and closes when you stop, with settings of its own: an OBS you installed yourself isn't touched. Close yours while you stream with Highlr, because only one can capture the game. |
 | `browser` | The website's cookies: they keep you logged in. |
 | `Highlr.dll`, and with `.sig` and `.etag` | The app's newest code, its signature, and which one it is. Each time you open the app it asks this repository for its latest release. If that's another one, the app downloads it (0.3 MB), and runs it if it's signed with Highlr's key. |
@@ -68,7 +68,7 @@ Highlr.exe --site https://example.com      # another server than highlr.com
 | | |
 |---|---|
 | `Program`, `Newest` | the start: the newest release's code, in the place of the one in Highlr.exe |
-| `Installed`, `Shortcut` | Highlr.exe in the app's folder: the newest that was opened, in the place of any other; the shortcuts to it |
+| `Installed`, `Shortcut` | Highlr.exe in the app's folder: the newest that was opened, in the place of any other; the shortcuts to it, the player's own too |
 | `MainWindow` | the window: the site in [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/), and what its pages can have done |
 | `Site` | which addresses are the site's, and the messages to and from its pages |
 | `Setup`, `Scene` | a stream as the page wants it; what OBS gets to hear of that, and what may be on a stream at all |
